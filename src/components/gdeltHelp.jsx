@@ -1,25 +1,45 @@
+import { useEffect, useId, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
+import IconButton from "./ui/iconButton.jsx";
 
 export default function GDELTHelp() {
-    return(
-        <div className="relative group">
-                            <HelpCircle size={20} className="text-white/40 hover:text-white/50 cursor-help transition-colors" />
+    const [open, setOpen] = useState(false);
+    const popoverId = useId();
+    const rootRef = useRef(null);
 
-                            <div className="absolute right-0 top-6 w-64 p-3 bg-[#0a0a0a] border border-white/10 rounded shadow-2xl opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-[60]">
-                                <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1">
-                                    About GDELT Intelligence
-                                </div>
-                                <div className="text-[9px] leading-relaxed text-white/60 font-sans normal-case">
-                                    <p className="mb-2">
-                                        <strong className="text-white/90">Standard Feed:</strong> Curated global news from major verified press agencies, updated every 2 minutes.
-                                    </p>
-                                    <p>
-                                        <strong className="text-white/90">GDELT DB:</strong> Real-time global database monitor, updated every 15 minutes. Articles get their average tne calculated, they are auto-filtered for <span className="text-red-400/80">Geopolitical Tension</span> (War, Conflict, Attacks), categorized by machine learning themes and <strong>their titltes are parsed</strong>.
-                                    </p>
-                                </div>
-                                
-                                <div className="absolute -top-1 right-1 w-2 h-2 bg-[#0a0a0a] border-t border-l border-white/10 rotate-45"></div>
-                            </div>
-                        </div>
-    )
+    useEffect(() => {
+        if (!open) return;
+        const onPointerDown = (e) => {
+            if (!rootRef.current?.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener("pointerdown", onPointerDown);
+        return () => document.removeEventListener("pointerdown", onPointerDown);
+    }, [open]);
+
+    return (
+        <div ref={rootRef} className="relative" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+            <IconButton
+                label="About the news sources"
+                icon={HelpCircle}
+                aria-expanded={open}
+                aria-controls={popoverId}
+                onClick={() => setOpen(v => !v)}
+            />
+            {open && (
+                <div
+                    id={popoverId}
+                    role="region"
+                    aria-label="About the news sources"
+                    className="absolute end-0 top-10 z-50 w-72 rounded-lg border border-line bg-elevated p-3 text-sm shadow-2xl shadow-black/60"
+                >
+                    <p className="text-pretty text-fg-muted">
+                        <strong className="font-medium text-fg">Wire</strong> aggregates headlines from 50+ international outlets, refreshed every 2 minutes.
+                    </p>
+                    <p className="mt-2 text-pretty text-fg-muted">
+                        <strong className="font-medium text-fg">GDELT</strong> lists articles from the GDELT Project, refreshed every 15 minutes and filtered for geopolitical tension themes such as war, conflict and attacks. Each article carries its average tone: the more negative, the more hostile the coverage.
+                    </p>
+                </div>
+            )}
+        </div>
+    );
 }

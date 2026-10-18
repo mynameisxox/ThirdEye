@@ -1,278 +1,205 @@
-import React from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import maplibregl, { GlobeControl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { feature } from "topojson-client";
-import countries10 from "../data/countries-10m.json";
-// eslint-disable-next-line no-unused-vars
-import { iso3ToName, nameToIso3 } from "../utils/iso3Converter.jsx";
-import { getAircraftName, filterMilitary, createAircraftPopupHTML, PLANE_SVG } from "../utils/aircraftUtils.jsx";
-import { SHIP_SVG, svgToDataUrl as shipSvgToDataUrl, createShipPopupHTML, filterNavalVessels } from "../utils/navalUtils.jsx";
+import { WORLD, ID_BY_NAME } from "../utils/world.js";
+import { MIN_DISPLAYED_INDEX, tensionFillExpression, tensionLevel } from "../utils/tension.js";
+import { registerMapIcons } from "../utils/mapIcons.js";
 
-const FILL_OPACITY = 0.4;
-const API_URL = import.meta.env.VITE_API_URL
-const MIL_API = `${API_URL}/proxy/military`;
-const NAVAL_API = `${API_URL}/proxy/naval`;
-const MIL_REFRESH_MS = 15_000;
-const NAVAL_REFRESH_MS = 60_000;
+const EMPTY = { type: "FeatureCollection", features: [] };
+const ENTITY_LAYERS = ["military-aircraft", "naval-vessels"];
 
-function svgToDataUrl(svg) {
-    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+function addEntityLayers(map) {
+    map.addSource("naval", { type: "geojson", data: EMPTY });
+    map.addSource("military", { type: "geojson", data: EMPTY });
+
+    const symbol = {
+        "icon-size": 1,
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        "visibility": "none",
+    };
+
+    map.addLayer({
+        id: "naval-vessels", type: "symbol", source: "naval",
+        layout: {
+            ...symbol,
+            "icon-image": ["match", ["get", "category"], "law_enforcement", "ship-enforcement", "ship-military"],
+            "icon-rotate": ["get", "heading"],
+        },
+    });
+    map.addLayer({
+        id: "military-aircraft", type: "symbol", source: "military",
+        layout: {
+            ...symbol,
+            "icon-image": ["case", ["get", "stale"], "plane-stale", "plane"],
+            "icon-rotate": ["get", "bearing"],
+        },
+    });
 }
 
-export default function MapComponent({ onCountryClick, period, tick, aircraftActive, navalActive, onNavalLoading }) {
-    const mapRef = React.useRef(null);
-    const mapInstanceRef = React.useRef(null);
-    const worldGeoJSONRef = React.useRef(null);
-    const milIntervalRef = React.useRef(null);
-    const navalIntervalRef = React.useRef(null);
-    const periodRef = React.useRef(period);
-    const applyIndexesRef = React.useRef(null);
+export default function MapView({
+    tension,
+    aircraft,
+    vessels,
+    showAircraft,
+    showNaval,
+    selectedCountry,
+    onCountrySelect,
+    onEntitySelect,
+}) {
+    const containerRef = useRef(null);
+    const mapRef = useRef(null);
+    const handlers = useRef({ onCountrySelect, onEntitySelect });
+    const tensionRef = useRef(tension);
+    const [ready, setReady] = useState(false);
+    const [hover, setHover] = useState(null);
 
-    React.useEffect(() => { periodRef.current = period; }, [period]);
+    useLayoutEffect(() => {
+        handlers.current = { onCountrySelect, onEntitySelect };
+        tensionRef.current = tension;
+    });
 
-    function fixAntimeridian(geojson) {
-        geojson.features = geojson.features.map(f => {
-            if (f.properties.name === "Russia") {
-                f.geometry.coordinates = f.geometry.coordinates.map(polygon =>
-                    polygon.map(ring =>
-                        ring.map(([lon, lat]) => [lon < 0 ? lon + 360 : lon, lat])
-                    )
-                );
-            }
-            return f;
-        });
-        return geojson;
-    }
-
-
-
-    const fetchMilitary = React.useCallback(async () => {
-        const map = mapInstanceRef.current;
-        if (!map || !map.getSource("military")) return;
-        try {
-            const res = await fetch(MIL_API);
-            if (!res.ok) return;
-            const data = await res.json();
-            const filtered = filterMilitary(data.ac || []);
-            map.getSource("military").setData({
-                type: "FeatureCollection",
-                features: filtered.map(a => ({
-                    type: "Feature",
-                    geometry: { type: "Point", coordinates: [a.lon, a.lat] },
-                    properties: {
-                        icao: a.hex || "",
-                        callsign: (a.flight || a.r || "").trim(),
-                        type: a.t || "",
-                        aircraft: getAircraftName(a.t),
-                        altitude: a.alt_baro || 0,
-                        speed: Math.round(a.gs || 0),
-                        bearing: a.track || 0,
-                    },
-                })),
-            });
-        } catch (e) {
-            console.warn("Aircraft fetch failed, keeping previous data:", e.message);
-        }
-    }, []);
-
-    const fetchNaval = React.useCallback(async () => {
-        const map = mapInstanceRef.current;
-        if (!map || !map.getSource("naval")) return;
-        try {
-            const res = await fetch(NAVAL_API);
-            if (!res.ok) return;
-            const data = await res.json();
-            const vessels = filterNavalVessels(data.vessels || []);
-            map.getSource("naval").setData({
-                type: "FeatureCollection",
-                features: vessels.map(v => ({
-                    type: "Feature",
-                    geometry: { type: "Point", coordinates: [v.lon, v.lat] },
-                    properties: {
-                        mmsi: v.mmsi,
-                        name: v.name,
-                        speed: v.speed,
-                        heading: v.heading,
-                    },
-                })),
-            });
-            if (vessels.length > 0) onNavalLoading?.(false);
-            console.log(`Naval vessels: ${vessels.length} displayed`);
-        } catch (e) {
-            console.warn("Naval fetch failed, keeping previous data:", e.message);
-        }
-    }, [onNavalLoading]);
-
-    React.useEffect(() => {
-        const map = mapInstanceRef.current;
-        if (!map || !map.getLayer("military-aircraft")) return;
-        map.setLayoutProperty("military-aircraft", "visibility", aircraftActive ? "visible" : "none");
-        if (aircraftActive) {
-            fetchMilitary();
-            milIntervalRef.current = setInterval(fetchMilitary, MIL_REFRESH_MS);
-        } else {
-            clearInterval(milIntervalRef.current);
-        }
-    }, [aircraftActive]);
-
-    // Naval visibility toggle
-    React.useEffect(() => {
-        const map = mapInstanceRef.current;
-        if (!map || !map.getLayer("naval-vessels")) return;
-        map.setLayoutProperty("naval-vessels", "visibility", navalActive ? "visible" : "none");
-        if (navalActive) {
-            onNavalLoading?.(true);
-            fetchNaval();
-            navalIntervalRef.current = setInterval(fetchNaval, NAVAL_REFRESH_MS);
-        } else {
-            clearInterval(navalIntervalRef.current);
-            onNavalLoading?.(false);
-        }
-    }, [navalActive]);
-
-    // Initialize map once
-    React.useEffect(() => {
+    useEffect(() => {
+        let disposed = false;
         const map = new maplibregl.Map({
-            container: mapRef.current,
+            container: containerRef.current,
             style: "/style-black.json",
-            center: [0, 20],
-            zoom: 2.5,
-            attributionControl: false,
+            center: [20, 25],
+            zoom: containerRef.current.clientWidth < 640 ? 1.2 : 2.2,
+            attributionControl: { compact: true },
             dragRotate: false,
             touchPitch: false,
             renderWorldCopies: false,
         });
-
-        mapInstanceRef.current = map;
+        mapRef.current = map;
+        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
         map.addControl(new GlobeControl(), "bottom-right");
 
-        let worldGeoJSON = feature(countries10, countries10.objects.countries);
-        worldGeoJSON = fixAntimeridian(worldGeoJSON);
-        worldGeoJSON.features.forEach((f, i) => { if (f.id === undefined) f.id = i; });
-        worldGeoJSONRef.current = worldGeoJSON;
-
-        applyIndexesRef.current = async () => {
-            if (!map || !worldGeoJSON) return;
-            let countryIndexes = {};
-            try {
-                const res = await fetch(`${API_URL}/final_index/average?period=${periodRef.current}`);
-                countryIndexes = await res.json();
-            } catch (e) {
-                console.error("Failed to fetch country indexes:", e);
-            }
-            worldGeoJSON.features.forEach(f => {
-                map.setFeatureState({ source: "countries", id: f.id }, { index: 0 });
-            });
-            worldGeoJSON.features.forEach(f => {
-                const iso3 = nameToIso3(f.properties.name);
-                const index = iso3 ? countryIndexes[iso3] : undefined;
-                if (index !== undefined && index >= 5) {
-                    map.setFeatureState({ source: "countries", id: f.id }, { index });
-                }
-            });
+        let hoveredId = null;
+        const setHovered = (id) => {
+            if (hoveredId !== null) map.setFeatureState({ source: "countries", id: hoveredId }, { hover: false });
+            hoveredId = id;
+            if (id !== null) map.setFeatureState({ source: "countries", id }, { hover: true });
         };
 
         map.on("load", async () => {
             map.setProjection({ type: "globe" });
-
-            // Country fill
-            map.addSource("countries", { type: "geojson", data: worldGeoJSON });
+            map.addSource("countries", { type: "geojson", data: WORLD });
             map.addLayer({
                 id: "countries-fill", type: "fill", source: "countries",
-                paint: { "fill-color": "rgba(0,0,0,0)", "fill-opacity": 1 },
+                paint: { "fill-color": tensionFillExpression(0.45) },
             }, "place_country_major");
-            map.setPaintProperty("countries-fill", "fill-color", [
-                "case",
-                [">=", ["coalesce", ["feature-state", "index"], 0], 60], `rgba(160, 20, 20, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 40], `rgba(180, 60, 10, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 20], `rgba(180, 100, 0, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 10], `rgba(160, 140, 0, ${FILL_OPACITY})`,
-                "rgba(0,0,0,0)",
-            ]);
-            map.on("click", "countries-fill", (e) => {
-                const features = map.queryRenderedFeatures(e.point, {
-                    layers: ["military-aircraft", "naval-vessels"]
-                });
+            map.addLayer({
+                id: "countries-outline", type: "line", source: "countries",
+                paint: {
+                    "line-color": "#ffba00",
+                    "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 1.5, 1],
+                    "line-opacity": [
+                        "case",
+                        ["boolean", ["feature-state", "selected"], false], 0.9,
+                        ["boolean", ["feature-state", "hover"], false], 0.4,
+                        0,
+                    ],
+                },
+            }, "place_country_major");
 
-                if (features.length > 0) return;
+            await registerMapIcons(map);
+            if (disposed) return;
+            addEntityLayers(map);
 
-                const countryName = e.features[0]?.properties?.name;
-                if (countryName) onCountryClick(countryName);
+            map.on("mousemove", "countries-fill", (e) => {
+                const f = e.features[0];
+                if (!f) return;
+                if (f.id !== hoveredId) setHovered(f.id);
+                const index = tensionRef.current?.[f.properties.iso3];
+                setHover({ name: f.properties.name, index, x: e.point.x, y: e.point.y });
             });
+            map.on("mouseleave", "countries-fill", () => {
+                setHovered(null);
+                setHover(null);
+            });
+            map.on("click", (e) => {
+                const [hit] = map.queryRenderedFeatures(e.point, {
+                    layers: [...ENTITY_LAYERS, "countries-fill"].filter(id => map.getLayer(id)),
+                });
+                if (!hit) return;
+                if (hit.layer.id === "countries-fill") {
+                    handlers.current.onCountrySelect(hit.properties.name);
+                } else {
+                    handlers.current.onEntitySelect({
+                        kind: hit.layer.id === "military-aircraft" ? "aircraft" : "vessel",
+                        ...hit.properties,
+                    });
+                }
+            });
+            for (const layer of ENTITY_LAYERS) {
+                map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
+                map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
+            }
 
-            // Naval vessels
-            const shipImg = new Image(20, 20);
-            shipImg.onload = () => {
-                if (!map.hasImage("ship-icon")) map.addImage("ship-icon", shipImg);
-                map.addSource("naval", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-                map.addLayer({
-                    id: "naval-vessels", type: "symbol", source: "naval",
-                    layout: {
-                        "icon-image": "ship-icon",
-                        "icon-size": 1,
-                        "icon-rotate": ["get", "heading"],
-                        "icon-rotation-alignment": "map",
-                        "icon-allow-overlap": true,
-                        "icon-ignore-placement": true,
-                        "visibility": "none",
-                    },
-                });
-                map.on("click", "naval-vessels", (e) => {
-                    const p = e.features[0].properties;
-                    new maplibregl.Popup({ closeButton: true, maxWidth: "220px", className: "mil-popup" })
-                        .setLngLat(e.features[0].geometry.coordinates.slice())
-                        .setHTML(createShipPopupHTML(p))
-                        .addTo(map);
-                });
-                map.on("mouseenter", "naval-vessels", () => { map.getCanvas().style.cursor = "pointer"; });
-                map.on("mouseleave", "naval-vessels", () => { map.getCanvas().style.cursor = ""; });
-            };
-            shipImg.src = shipSvgToDataUrl(SHIP_SVG);
-
-            // Military aircraft
-            const planeImg = new Image(24, 24);
-            planeImg.onload = () => {
-                if (!map.hasImage("plane-icon")) map.addImage("plane-icon", planeImg);
-                map.addSource("military", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-                map.addLayer({
-                    id: "military-aircraft", type: "symbol", source: "military",
-                    layout: {
-                        "icon-image": "plane-icon",
-                        "icon-size": 1,
-                        "icon-rotate": ["get", "bearing"],
-                        "icon-rotation-alignment": "map",
-                        "icon-allow-overlap": true,
-                        "icon-ignore-placement": true,
-                        "visibility": "none",
-                    },
-                });
-                map.on("click", "military-aircraft", (e) => {
-                    const p = e.features[0].properties;
-                    new maplibregl.Popup({ closeButton: true, maxWidth: "220px", className: "mil-popup" })
-                        .setLngLat(e.features[0].geometry.coordinates.slice())
-                        .setHTML(createAircraftPopupHTML(p))
-                        .addTo(map);
-                });
-                map.on("mouseenter", "military-aircraft", () => { map.getCanvas().style.cursor = "pointer"; });
-                map.on("mouseleave", "military-aircraft", () => { map.getCanvas().style.cursor = ""; });
-            };
-            planeImg.src = svgToDataUrl(PLANE_SVG);
-
-            await applyIndexesRef.current();
+            setReady(true);
         });
 
         return () => {
-            clearInterval(milIntervalRef.current);
-            clearInterval(navalIntervalRef.current);
+            disposed = true;
             map.remove();
+            mapRef.current = null;
         };
-    }, [onCountryClick]);
+    }, []);
 
-    React.useEffect(() => {
-        if (mapInstanceRef.current?.getSource("countries") && applyIndexesRef.current) {
-            applyIndexesRef.current();
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!ready || !tension) return;
+        for (const f of WORLD.features) {
+            const index = tension[f.properties.iso3];
+            map.setFeatureState(
+                { source: "countries", id: f.id },
+                { index: index >= MIN_DISPLAYED_INDEX ? index : 0 },
+            );
         }
-    }, [period, tick]);
+    }, [ready, tension]);
 
-    return <div ref={mapRef} className="w-full h-full" />;
+    useEffect(() => {
+        const map = mapRef.current;
+        const id = ID_BY_NAME.get(selectedCountry);
+        if (!ready || id === undefined) return;
+        map.setFeatureState({ source: "countries", id }, { selected: true });
+        return () => map.setFeatureState({ source: "countries", id }, { selected: false });
+    }, [ready, selectedCountry]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!ready) return;
+        map.getSource("military").setData(aircraft ?? EMPTY);
+        map.setLayoutProperty("military-aircraft", "visibility", showAircraft ? "visible" : "none");
+    }, [ready, aircraft, showAircraft]);
+
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!ready) return;
+        map.getSource("naval").setData(vessels ?? EMPTY);
+        map.setLayoutProperty("naval-vessels", "visibility", showNaval ? "visible" : "none");
+    }, [ready, vessels, showNaval]);
+
+    const hoverLevel = hover?.index != null ? tensionLevel(hover.index) : null;
+
+    return (
+        <div className="relative size-full">
+            <div ref={containerRef} className="size-full" aria-label="World map of tension index and live traffic" role="region" />
+            {hover && (
+                <div
+                    className="pointer-events-none absolute z-20 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 shadow-lg shadow-black/40"
+                    style={{ left: hover.x + 14, top: hover.y + 14 }}
+                >
+                    <p className="text-sm font-medium text-fg">{hover.name}</p>
+                    <p className="font-mono text-xs text-fg-muted tabular-nums">
+                        {hover.index != null
+                            ? `Index ${hover.index.toFixed(1)}${hoverLevel ? ` · ${hoverLevel.label}` : ""}`
+                            : "No index"}
+                    </p>
+                </div>
+            )}
+        </div>
+    );
 }

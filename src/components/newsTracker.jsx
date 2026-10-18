@@ -1,247 +1,242 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { nameToIso3 } from "../utils/iso3Converter.jsx";
-import { Hexagon, X, Activity, Filter, ChevronDown, Check } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { Search, X } from "lucide-react";
 import GDELTHelp from "./gdeltHelp.jsx";
+import LiveBadge from "./ui/liveBadge.jsx";
+import IconButton from "./ui/iconButton.jsx";
+import { EmptyState, ErrorState, LoadingState } from "./ui/stateMessage.jsx";
+import { usePolling } from "../hooks/usePolling.js";
+import { useNow } from "../hooks/useNow.js";
+import { getJSON } from "../utils/api.js";
+import { formatDateTime, timeAgo } from "../utils/format.js";
+import { mentionsCountry } from "../utils/countryMatch.js";
+import { COUNTRY_NAMES } from "../utils/world.js";
 
-const API_URL = import.meta.env.VITE_API_URL;
+const REFRESH_MS = 2 * 60 * 1000;
+const LIMIT = 500;
 
-const GDELT_THEMES = [
-    "WAR", "TERROR", "ATTACK", "KILLING",
-    "ARMEDCONFLICT", "SEIGE", "BLOCKADE", "WMD", "DRONES"
+const FEEDS = [
+    { id: "wire",  label: "Wire" },
+    { id: "gdelt", label: "GDELT" },
 ];
 
-function timeAgo(dateStr, now) {
-    if (!dateStr) return "...";
-    const diff = (now - new Date(dateStr)) / 1000;
-    if (diff < 5) return "just now";
-    if (diff < 60) return `${Math.floor(diff)}s ago`;
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return `${Math.floor(diff / 86400)}d ago`;
+const GDELT_THEMES = [
+    { value: "WAR",           label: "War" },
+    { value: "TERROR",        label: "Terror" },
+    { value: "ATTACK",        label: "Attack" },
+    { value: "KILLING",       label: "Killing" },
+    { value: "ARMEDCONFLICT", label: "Armed conflict" },
+    { value: "SEIGE",         label: "Siege" },
+    { value: "BLOCKADE",      label: "Blockade" },
+    { value: "WMD",           label: "WMD" },
+    { value: "DRONES",        label: "Drones" },
+];
+
+const COUNTRY_SET = new Set(COUNTRY_NAMES);
+
+function newsPath(feed, theme) {
+    if (feed === "wire") return `/news/feed?limit=${LIMIT}`;
+    return `/news/gdelt?limit=${LIMIT}${theme ? `&theme=${theme}` : ""}`;
 }
 
-function matchesCountry(article, countryName) {
-    if (!countryName) return true;
-    const text = `${article.title} ${article.description || ""}`;
-    let iso3 = nameToIso3(countryName);
-    if (countryName === "United Kingdom") iso3 = "UK";
+function toneClass(tone) {
+    if (tone <= -4) return "text-danger";
+    if (tone <= -1) return "text-accent";
+    return "text-signal";
+}
+
+function Segmented({ label, options, value, onChange }) {
     return (
-        text.toLowerCase().includes(countryName.toLowerCase()) ||
-        text.includes(iso3) ||
-        (iso3 ? text.includes(iso3.slice(0, 2)) : false)
+        <div role="group" aria-label={label} className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-1">
+            {options.map(o => (
+                <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={value === o.id}
+                    onClick={() => onChange(o.id)}
+                    className={`rounded-md px-3 py-1 text-sm font-medium transition-colors duration-150 ${value === o.id
+                        ? "bg-elevated text-fg shadow-sm"
+                        : "text-fg-muted hover:text-fg"}`}
+                >
+                    {o.label}
+                </button>
+            ))}
+        </div>
     );
 }
 
-export default function NewsTracker({ selectedCountry, onClearCountry }) {
-    const [articles, setArticles] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [lastUpdate, setLastUpdate] = useState(null);
-    const [now, setNow] = useState(Date.now());
-    const [showGdelt, setShowGdelt] = useState(false);
-    const [selectedTheme, setSelectedTheme] = useState(null);
+function CountryFilter({ value, onChange }) {
+    const listId = useId();
+    const inputId = useId();
+    const [draft, setDraft] = useState(value ?? "");
+    const [synced, setSynced] = useState(value);
 
-    const [isThemePopupOpen, setIsThemePopupOpen] = useState(false);
-    const popupRef = useRef(null);
+    if (value !== synced) {
+        setSynced(value);
+        setDraft(value ?? "");
+    }
 
-    const fetchNews = useCallback(async () => {
-        setLoading(true);
-        try {
-            let url = `${API_URL}/news/feed?limit=500`;
-            if (showGdelt) {
-                url = `${API_URL}/news/gdelt?limit=500`;
-                if (selectedTheme) url += `&theme=${selectedTheme}`;
-            }
-            const res = await fetch(url);
-            const data = await res.json();
-            setArticles(Array.isArray(data) ? data : []);
-            setLastUpdate(new Date());
-            setNow(Date.now());
-        } catch (e) {
-            console.error("Failed to fetch news:", e);
-            setArticles([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [showGdelt, selectedTheme]);
-
-    useEffect(() => {
-        fetchNews();
-        const interval = setInterval(fetchNews, 2 * 60 * 1000);
-        return () => clearInterval(interval);
-    }, [fetchNews]);
-
-    useEffect(() => {
-        const tick = setInterval(() => setNow(Date.now()), 5000);
-        return () => clearInterval(tick);
-    }, []);
-
-    useEffect(() => {
-        function handleClickOutside(event) {
-            if (popupRef.current && !popupRef.current.contains(event.target)) {
-                setIsThemePopupOpen(false);
-            }
-        }
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-    }, []);
-
-    const filtered = selectedCountry
-        ? articles.filter(a => matchesCountry(a, selectedCountry))
-        : articles;
+    const onInput = (next) => {
+        setDraft(next);
+        if (!next) onChange(null);
+        else if (COUNTRY_SET.has(next)) onChange(next);
+    };
 
     return (
-        <div className="h-full bg-primary border-l border-white/5 flex flex-col overflow-hidden relative">
-            {/* Header */}
-            <div className="px-5 pt-4 border-b border-white/5 shrink-0 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                    <span className="text-base font-bold tracking-[0.2em] uppercase text-white/90">
-                        News Tracker
-                    </span>
-                    <span className="flex items-center gap-2 text-xs tracking-[0.12em] text-red-500 font-mono">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                        LIVE
-                    </span>
-                </div>
-
-                <div className="flex items-center justify-between text-[9px] font-mono text-white/30 tracking-wide">
-                    <span>
-                        {lastUpdate ? `Updated ${timeAgo(lastUpdate, now)}` : "Connecting..."}
-                    </span>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => setShowGdelt(!showGdelt)}
-                            className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors border ${showGdelt
-                                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                                : "bg-white/5 border-white/10 hover:bg-white/10 text-white/50"
-                                }`}
-                        >
-                            <Activity size={10} />
-                            GDELT DB
-                        </button>
-
-                        <GDELTHelp />
-                    </div>
-                </div>
-
-                {/* Filters Row */}
-                <div className="flex flex-wrap items-center gap-2">
-                    {selectedCountry && (
-                        <div className="flex items-center gap-1 group">
-                            <div className="inline-flex items-center gap-2 px-2 py-1 text-[9px] uppercase tracking-wider font-semibold rounded bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                                <Hexagon size={12} /> {selectedCountry}
-                            </div>
-                            <button onClick={onClearCountry} className="text-white/20 hover:text-red-400">
-                                <X size={14} />
-                            </button>
-                        </div>
-                    )}
-
-                    {showGdelt && (
-                        <div className="relative pb-3" ref={popupRef}>
-                            <button
-                                onClick={() => setIsThemePopupOpen(!isThemePopupOpen)}
-                                className={`flex items-center gap-2 px-3 py-1 rounded text-[9px] font-mono tracking-widest border transition-all ${selectedTheme
-                                    ? "bg-emerald-500 border-emerald-500 text-black font-bold"
-                                    : "bg-black border-white/10 text-white/50 hover:border-emerald-500/50"
-                                    }`}
-                            >
-                                <Filter size={12} color="#00ffaa" />
-                                {selectedTheme || "FILTER BY THEME"}
-                                <ChevronDown size={10} className={`transition-transform ${isThemePopupOpen ? 'rotate-180' : ''}`} />
-                            </button>
-
-                            {/* Popup Menu */}
-                            {isThemePopupOpen && (
-                                <div className="absolute top-full left-0 mt-2 w-48 bg-[#0a0a0a] border border-white/10 rounded shadow-2xl z-50 py-1 overflow-hidden">
-                                    <div className="px-3 py-2 border-b border-white/5 text-[8px] text-white/30 uppercase tracking-[0.2em] font-bold">
-                                        Select Theme
-                                    </div>
-                                    <div className="max-h-60 overflow-y-auto scrollbar-modern">
-                                        <button
-                                            onClick={() => { setSelectedTheme(null); setIsThemePopupOpen(false); }}
-                                            className="w-full flex items-center justify-between px-3 py-2 text-[10px] text-white/60 hover:bg-emerald-500 hover:text-black transition-colors font-mono uppercase tracking-widest"
-                                        >
-                                            All Themes {!selectedTheme && <Check size={10} />}
-                                        </button>
-                                        {GDELT_THEMES.map(theme => (
-                                            <button
-                                                key={theme}
-                                                onClick={() => { setSelectedTheme(theme); setIsThemePopupOpen(false); }}
-                                                className={`w-full flex items-center justify-between px-3 py-2 text-[10px] transition-colors font-mono uppercase tracking-widest ${selectedTheme === theme
-                                                    ? "bg-emerald-500/20 text-emerald-400 font-bold"
-                                                    : "text-white/60 hover:bg-white/5"
-                                                    }`}
-                                            >
-                                                {theme}
-                                                {selectedTheme === theme && <Check size={10} />}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* List of articles */}
-            <div className="flex-1 overflow-y-auto scrollbar-modern">
-                {loading && articles.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-full gap-3">
-                        <div className={`w-5 h-5 border border-white/10 rounded-full animate-spin ${showGdelt ? 'border-t-emerald-500' : 'border-t-amber-500'}`} />
-                        <span className="text-[9px] font-mono text-white/30 tracking-widest uppercase">
-                            {showGdelt ? 'Scanning GDELT...' : 'Loading News...'}
-                        </span>
-                    </div>
-                ) : filtered.length === 0 ? (
-                    <div className="text-center py-12 text-[10px] font-mono text-white/20 tracking-widest leading-6 uppercase">
-                        No articles found
-                        <br />
-                        {selectedCountry ? `for "${selectedCountry}"` : ""}
-                    </div>
-                ) : (
-                    filtered.map((article, i) => (
-                        <a
-                            key={article.id ?? i}
-                            href={article.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="block px-5 py-3 border-b border-white/5 hover:bg-white/5 transition-colors duration-150 group"
-                        >
-                            <div className="flex items-center justify-between mb-1">
-                                <div className="flex items-center gap-2">
-                                    <span className={`text-[8.5px] font-mono tracking-widest uppercase px-2 py-0.5 rounded ${showGdelt ? 'text-emerald-400 bg-emerald-500/10' : 'text-amber-400 bg-amber-500/10'}`}>
-                                        {article.source.substring(0, 25)}
-                                    </span>
-
-                                    {showGdelt && article.avg_tone !== undefined && (
-                                        <span className={`text-[8.5px] font-mono font-bold px-1.5 border-l border-white/10 ${article.avg_tone <= -4 ? 'text-red-500' :
-                                                article.avg_tone <=-1 ? 'text-amber-500/80' :
-                                                    'text-emerald-500/60'
-                                            }`}>
-                                            {article.avg_tone > 0 ? `+${article.avg_tone}` : article.avg_tone}
-                                        </span>
-                                    )}
-                                </div>
-
-                                <span className="text-[8.5px] font-mono text-white/30 group-hover:text-white/50 transition-colors">
-                                    {timeAgo(article.published_at, now)}
-                                </span>
-                            </div>
-                            <div className="text-sm font-semibold text-white/80 leading-snug hover:text-white transition-colors">
-                                {article.title}
-                            </div>
-                        </a>
-                    ))
-                )}
-            </div>
-
-            {/* Footer */}
-            <div className="px-5 py-2 border-t border-white/5 flex items-center justify-between text-[8.5px] font-mono text-white/20 tracking-wider shrink-0">
-                <span>{articles.length} {showGdelt ? 'GDELT ' : ''}ARTICLES</span>
-                <span>REFRESH 2MIN</span>
-            </div>
+        <div className="relative min-w-0 flex-1">
+            <label htmlFor={inputId} className="sr-only">Filter by country</label>
+            <Search size={14} strokeWidth={1.75} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+            <input
+                id={inputId}
+                type="search"
+                list={listId}
+                value={draft}
+                onChange={(e) => onInput(e.target.value)}
+                placeholder="Country, e.g. Ukraine"
+                autoComplete="off"
+                className={`h-8 w-full rounded-md border bg-canvas ps-8 pe-8 text-base text-fg placeholder:text-fg-subtle sm:text-sm [&::-webkit-search-cancel-button]:hidden ${value ? "border-accent/60" : "border-line"}`}
+            />
+            <datalist id={listId}>
+                {COUNTRY_NAMES.map(name => <option key={name} value={name} />)}
+            </datalist>
+            {value && (
+                <IconButton
+                    label={`Clear country filter (${value})`}
+                    icon={X}
+                    iconSize={14}
+                    onClick={() => onInput("")}
+                    className="absolute end-0 top-0"
+                />
+            )}
         </div>
+    );
+}
+
+function ArticleRow({ article, isGdelt, now }) {
+    const source = article.source || "Unknown source";
+    return (
+        <li>
+            <a
+                href={article.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block border-b border-line px-4 py-3 transition-colors duration-150 hover:bg-white/[0.03] focus-visible:-outline-offset-2"
+            >
+                <div className="mb-1 flex items-center gap-2 text-xs">
+                    <span className={`min-w-0 truncate font-medium uppercase tracking-wide ${isGdelt ? "text-signal" : "text-accent"}`} title={source}>
+                        {source}
+                    </span>
+                    {isGdelt && article.avg_tone != null && (
+                        <span
+                            className={`shrink-0 font-mono tabular-nums ${toneClass(article.avg_tone)}`}
+                            title="Average tone. Negative values indicate hostile coverage."
+                        >
+                            Tone {article.avg_tone > 0 ? "+" : ""}{article.avg_tone.toFixed(1)}
+                        </span>
+                    )}
+                    {article.published_at && (
+                        <time
+                            dateTime={article.published_at}
+                            title={formatDateTime(article.published_at)}
+                            className="ms-auto shrink-0 font-mono text-fg-subtle tabular-nums"
+                        >
+                            {timeAgo(article.published_at, now)}
+                        </time>
+                    )}
+                </div>
+                <p className="text-sm leading-snug font-medium text-pretty text-fg">{article.title}</p>
+            </a>
+        </li>
+    );
+}
+
+export default function NewsTracker({ selectedCountry, onCountryChange }) {
+    const [feed, setFeed] = useState("wire");
+    const [theme, setTheme] = useState("");
+    const themeId = useId();
+    const now = useNow(15000);
+    const isGdelt = feed === "gdelt";
+    const path = newsPath(feed, isGdelt ? theme : "");
+
+    const news = usePolling(path, signal => getJSON(path, { signal }), { interval: REFRESH_MS });
+    const articles = useMemo(() => (Array.isArray(news.data) ? news.data : []), [news.data]);
+    const visible = useMemo(
+        () => articles.filter(a => mentionsCountry(`${a.title} ${a.description ?? ""}`, selectedCountry)),
+        [articles, selectedCountry],
+    );
+
+    let body;
+    if (news.loading) {
+        body = <LoadingState label={isGdelt ? "Loading GDELT articles…" : "Loading headlines…"} />;
+    } else if (news.error && !articles.length) {
+        body = <ErrorState title="Unable to load the news feed" onRetry={news.retry} />;
+    } else if (!visible.length) {
+        body = selectedCountry ? (
+            <EmptyState
+                title={`No articles mention ${selectedCountry}`}
+                description="Try another country or clear the filter to see every headline."
+                action={
+                    <button type="button" onClick={() => onCountryChange(null)} className="rounded-md border border-line-strong px-3 py-1.5 text-sm text-fg hover:bg-white/5">
+                        Clear country filter
+                    </button>
+                }
+            />
+        ) : (
+            <EmptyState title="No articles yet" description="New headlines appear here as soon as the feed updates." />
+        );
+    } else {
+        body = (
+            <ul aria-label="Articles">
+                {visible.map((article, i) => (
+                    <ArticleRow key={article.id ?? i} article={article} isGdelt={isGdelt} now={now} />
+                ))}
+            </ul>
+        );
+    }
+
+    return (
+        <section aria-labelledby="news-title" className="flex h-full min-h-0 flex-col bg-surface">
+            <div className="flex shrink-0 flex-col gap-3 border-b border-line p-4">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                        <h2 id="news-title" className="font-display text-base font-semibold uppercase tracking-wider text-fg">
+                            News
+                        </h2>
+                        <LiveBadge tone={isGdelt ? "signal" : "live"} />
+                    </div>
+                    <GDELTHelp />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Segmented label="Source" options={FEEDS} value={feed} onChange={setFeed} />
+                    {isGdelt && (
+                        <>
+                            <label htmlFor={themeId} className="sr-only">Theme</label>
+                            <select
+                                id={themeId}
+                                value={theme}
+                                onChange={(e) => setTheme(e.target.value)}
+                                className="h-8 rounded-md border border-line bg-canvas px-2 text-base text-fg sm:text-sm"
+                            >
+                                <option value="">All themes</option>
+                                {GDELT_THEMES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                            </select>
+                        </>
+                    )}
+                </div>
+                <CountryFilter value={selectedCountry} onChange={onCountryChange} />
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin">{body}</div>
+
+            <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-4 py-2 text-xs text-fg-subtle">
+                <span className="tabular-nums">
+                    {selectedCountry ? `${visible.length} of ${articles.length}` : articles.length} articles
+                </span>
+                <span aria-live="polite">
+                    {news.error && articles.length
+                        ? <span className="text-danger">Refresh failed, showing cached results</span>
+                        : news.updatedAt ? `Updated ${timeAgo(news.updatedAt, now)} · every 2 min` : "Connecting…"}
+                </span>
+            </footer>
+        </section>
     );
 }
