@@ -1,98 +1,113 @@
-import { useState } from "react";
-import { Tv, BarChart2, PlaneTakeoff, Anchor, Video, Bell } from "lucide-react";
+import { useRef, useState } from "react";
+import { Tv, ChartNoAxesColumn, Plane, Ship, Cctv, Bell } from "lucide-react";
 import LiveModule from "./modules/liveModule.jsx";
 import StatsModule from "./modules/statsModule.jsx";
 import CameraModule from "./modules/cameraModule.jsx";
 import ComingSoon from "./modules/comingSoonModule.jsx";
+import { Spinner } from "./ui.jsx";
 
-const OVERLAY_MODULES = new Set(["live", "stats", "camera", "alerts"]);
-const TOGGLE_MODULES = new Set(["aircraft", "naval"]);
-
-const MODULES = [
-    { id: "live",     icon: Tv,           label: "LIVE TV"  },
-    { id: "stats",    icon: BarChart2,    label: "STATS"    },
-    { id: "aircraft", icon: PlaneTakeoff, label: "AIRCRAFT" },
-    { id: "naval",    icon: Anchor,       label: "NAVAL"    },
-    { id: "camera",   icon: Video,        label: "CAMERA"   },
-    { id: "alerts",   icon: Bell,        label: "ALERTS"   },
+const PANELS = [
+    { id: "live",   icon: Tv,                label: "Live TV",  body: "Six news channels, live" },
+    { id: "stats",  icon: ChartNoAxesColumn, label: "Stats",    body: "Most tense countries and their history" },
+    { id: "camera", icon: Cctv,              label: "Cameras",  body: "Live cameras in conflict zones" },
+    { id: "alerts", icon: Bell,              label: "Alerts",   body: "Coming soon" },
 ];
 
-export default function ModuleToolbar({ selectedCountry, onAircraftToggle, onNavalToggle, navalLoading }) {
-    const [activeOverlay, setActiveOverlay] = useState(null);
-    const [toggles, setToggles] = useState({ aircraft: false, naval: false });
+const LAYERS = [
+    { id: "aircraft", icon: Plane, label: "Military aircraft", body: "On the map, refreshed every 15 s" },
+    { id: "naval",    icon: Ship,  label: "Naval vessels",     body: "On the map, refreshed every minute" },
+];
 
-    const handle = (id) => {
-        if (TOGGLE_MODULES.has(id)) {
-            const next = !toggles[id];
-            setToggles(prev => ({ ...prev, [id]: next }));
-            if (id === "aircraft") onAircraftToggle?.(next);
-            if (id === "naval")    onNavalToggle?.(next);
-        } else {
-            setActiveOverlay(prev => prev === id ? null : id);
-        }
+function ToolButton({ icon, label, body, pressed, expanded, busy, onClick, tabIndex, onFocus }) {
+    const Icon = icon;
+    const active = pressed ?? expanded;
+    return (
+        <div className="group relative">
+            <button
+                type="button"
+                aria-label={label}
+                aria-description={body}
+                aria-pressed={pressed}
+                aria-expanded={expanded}
+                aria-busy={busy || undefined}
+                tabIndex={tabIndex}
+                onFocus={onFocus}
+                onClick={onClick}
+                className={`press grid size-8 place-items-center rounded-lg ${
+                    active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
+                }`}
+            >
+                {busy ? <Spinner className="size-4" /> : <Icon aria-hidden="true" className="size-4" strokeWidth={1.75} />}
+            </button>
+            <span
+                role="tooltip"
+                className="pointer-events-none invisible absolute top-1/2 left-full z-50 ms-2.5 w-max max-w-60 -translate-y-1/2 rounded-md bg-raised px-2 py-1.5 text-caption text-fg-muted opacity-0 shadow-overlay transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-hover:delay-300 group-has-[:focus-visible]:visible group-has-[:focus-visible]:opacity-100"
+            >
+                <b className="block font-semibold text-fg">
+                    {label}
+                    {pressed !== undefined ? <span className="ms-1.5 font-normal text-fg-subtle">{pressed ? "On" : "Off"}</span> : null}
+                </b>
+                {body}
+            </span>
+        </div>
+    );
+}
+
+export default function ModuleToolbar({ selectedCountry, aircraftActive, navalActive, onAircraftToggle, onNavalToggle, navalLoading }) {
+    const [activeOverlay, setActiveOverlay] = useState(null);
+    const [current, setCurrent] = useState(0);
+    const toolbar = useRef(null);
+    const layerState = { aircraft: aircraftActive, naval: navalActive };
+    const layerToggle = { aircraft: onAircraftToggle, naval: onNavalToggle };
+    const close = () => setActiveOverlay(null);
+
+    const onKeyDown = (e) => {
+        const buttons = [...toolbar.current.querySelectorAll("button")];
+        const index = buttons.indexOf(document.activeElement);
+        const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 }[e.key];
+        if (next === undefined || index === -1) return;
+        e.preventDefault();
+        buttons[(next + buttons.length) % buttons.length].focus();
     };
 
-    const isActive = (id) => TOGGLE_MODULES.has(id) ? toggles[id] : activeOverlay === id;
+    const rove = (i) => ({ tabIndex: i === current ? 0 : -1, onFocus: () => setCurrent(i) });
 
     return (
         <>
-            {/* VERTICAL TOOLBAR */}
-            <div className="absolute left-4 top-1/2 -translate-y-1/2 z-30 flex flex-col gap-2">
-                {MODULES.map(({ id, icon: Icon, label }) => {
-                    const active = isActive(id);
-                    return (
-                        <button
-                            key={id}
-                            onClick={() => handle(id)}
-                            title={label}
-                            className={`
-                                group relative flex items-center justify-center
-                                w-9 h-9 rounded-lg border transition-all duration-200 select-none
-                                ${active
-                                    ? "bg-amber-500/20 border-amber-500/60 text-amber-400 shadow-lg shadow-amber-500/10"
-                                    : "bg-black/40 border-white/10 text-white/30 hover:border-white/25 hover:text-white/60 hover:bg-white/5"
-                                }
-                            `}
-                        >
-                            <Icon size={15} strokeWidth={1.8} />
-                            <span className="
-                                pointer-events-none absolute left-11 px-2 py-1
-                                text-[9px] font-mono tracking-widest uppercase
-                                bg-black/80 border border-white/10 rounded text-white/70
-                                opacity-0 group-hover:opacity-100 transition-opacity duration-150
-                                whitespace-nowrap
-                            ">
-                                {label}
-                            </span>
-                            {/* Loading spinner for naval module */}
-                            {id === "naval" && active && navalLoading ? (
-                                <span className="absolute -right-1 -top-1 w-2 h-2">
-                                    <span className="block w-2 h-2 rounded-full border border-amber-400 border-t-transparent animate-spin" />
-                                </span>
-                            ) : active ? (
-                                <span className="absolute -right-1 -top-1 w-2 h-2 rounded-full bg-amber-400 shadow shadow-amber-400/50" />
-                            ) : null}
-                        </button>
-                    );
-                })}
+            <div
+                ref={toolbar}
+                onKeyDown={onKeyDown}
+                role="toolbar"
+                aria-label="Modules"
+                aria-orientation="vertical"
+                className="absolute start-3 top-3 z-30 flex flex-col gap-0.5 rounded-xl bg-raised p-1 shadow-raised"
+            >
+                {PANELS.map((panel, i) => (
+                    <ToolButton
+                        key={panel.id}
+                        {...panel}
+                        {...rove(i)}
+                        expanded={activeOverlay === panel.id}
+                        onClick={() => setActiveOverlay((prev) => (prev === panel.id ? null : panel.id))}
+                    />
+                ))}
+                <div aria-hidden="true" className="mx-1.5 my-1 h-px bg-line" />
+                {LAYERS.map((layer, i) => (
+                    <ToolButton
+                        key={layer.id}
+                        {...layer}
+                        {...rove(PANELS.length + i)}
+                        pressed={layerState[layer.id]}
+                        busy={layer.id === "naval" && navalActive && navalLoading}
+                        onClick={() => layerToggle[layer.id](!layerState[layer.id])}
+                    />
+                ))}
             </div>
 
-            {/* OVERLAYS */}
-            {activeOverlay === "live" && (
-                <LiveModule onClose={() => setActiveOverlay(null)} />
-            )}
-            {activeOverlay === "stats" && (
-                <StatsModule
-                    selectedCountry={selectedCountry}
-                    onClose={() => setActiveOverlay(null)}
-                />
-            )}
-            {activeOverlay === "camera" && (
-                <CameraModule onClose={() => setActiveOverlay(null)} />
-            )}
-            {activeOverlay === "alerts" && (
-                <ComingSoon label="ALERTS" onClose={() => setActiveOverlay(null)} />
-            )}
+            {activeOverlay === "live" && <LiveModule onClose={close} />}
+            {activeOverlay === "stats" && <StatsModule selectedCountry={selectedCountry} onClose={close} />}
+            {activeOverlay === "camera" && <CameraModule onClose={close} />}
+            {activeOverlay === "alerts" && <ComingSoon title="Alerts" icon={Bell} onClose={close} />}
         </>
     );
 }

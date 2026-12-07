@@ -1,56 +1,203 @@
-@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --color-primary: #010101;
-  --color-secondary: #333;
-  --color-contrast: #eaeaea;
-  --color-accent: #FFBA00;
+  --color-*: initial;
+  --color-canvas: oklch(0.145 0 0);
+  --color-surface: oklch(0.178 0 0);
+  --color-raised: oklch(0.215 0 0);
+  --color-ink: oklch(1 0 0);
+  --color-hover: color-mix(in oklab, var(--color-ink) 6%, transparent);
+  --color-selected: color-mix(in oklab, var(--color-ink) 10%, transparent);
+  --color-line: color-mix(in oklab, var(--color-ink) 8%, transparent);
+  --color-line-strong: color-mix(in oklab, var(--color-ink) 14%, transparent);
+  --color-fg: oklch(0.94 0 0);
+  --color-fg-muted: oklch(0.76 0 0);
+  --color-fg-subtle: oklch(0.66 0 0);
+  --color-solid: oklch(0.93 0 0);
+  --color-on-solid: oklch(0.18 0 0);
+  --color-danger: oklch(0.7 0.17 25);
+  --color-success: oklch(0.74 0.15 150);
+  --color-naval: oklch(0.74 0.11 230);
+  --color-black: oklch(0 0 0);
+  --color-transparent: transparent;
 
-  --color-text: #fff;
-  --color-text-secondary: #aaa;
+  /* Tension index, one hue rising in lightness with the value. Mirrored in src/utils/tension.js for MapLibre and Recharts. */
+  --color-tension-1: #7c3e2f;
+  --color-tension-2: #ad4e37;
+  --color-tension-3: #db6143;
+  --color-tension-4: #f48a64;
 
-  --font-primary: 'Chakra Petch', sans-serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.4;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.5;
+
+  --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
+  --animate-spin-slow: spin 0.9s linear infinite;
 }
 
 :root {
-    font-family: var(--font-primary);
+  --elev-raised: 0 0 0 1px oklch(1 0 0 / 0.07), 0 1px 0 0 oklch(1 0 0 / 0.04) inset, 0 8px 24px -6px oklch(0 0 0 / 0.6);
+  --elev-overlay: 0 0 0 1px oklch(1 0 0 / 0.09), 0 24px 64px -12px oklch(0 0 0 / 0.8), 0 4px 12px oklch(0 0 0 / 0.4);
 }
 
-.scrollbar-modern {
-  scrollbar-width: thin;            
-  scrollbar-color: #555 transparent; 
+@utility shadow-raised {
+  box-shadow: var(--elev-raised);
+}
+@utility shadow-overlay {
+  box-shadow: var(--elev-overlay);
 }
 
-.scrollbar-modern::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  html {
+    color-scheme: dark;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-optical-sizing: auto;
+  }
+  body {
+    font-size: var(--text-ui);
+    line-height: 1.4;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-ink) 22%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  select {
+    cursor: pointer;
+  }
 }
 
-.scrollbar-modern::-webkit-scrollbar-track {
-  background: transparent;
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .press {
+    transition-property: scale, background-color, color, opacity, box-shadow;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out-soft);
+  }
+  .press:active:not(:disabled) {
+    scale: 0.96;
+  }
+  .rise {
+    animation: rise 220ms var(--ease-out-soft) both;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
 }
 
-.scrollbar-modern::-webkit-scrollbar-thumb {
-  background-color: #555;
-  border-radius: 3px;
-  border: 1px solid transparent; 
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
-.scrollbar-modern::-webkit-scrollbar-thumb:hover {
-  background-color: #888;
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    scale: none;
+  }
+  .rise,
+  .animate-spin-slow,
+  .animate-pulse {
+    animation: none !important;
+  }
 }
 
-/* MapLine popup style (when clicking on a plane for example) */
-.mil-popup .maplibregl-popup-content {
-  background: transparent;
-  padding: 0;
-  border: none;
+.maplibregl-map {
+  font-family: var(--font-sans);
+}
+.maplibregl-ctrl-group {
+  background: var(--color-raised) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--elev-raised) !important;
+  overflow: hidden;
+}
+.maplibregl-ctrl-group button {
+  width: 32px !important;
+  height: 32px !important;
+}
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--color-line) !important;
+}
+.maplibregl-ctrl-group button:not(:disabled):hover {
+  background: var(--color-hover) !important;
+}
+.maplibregl-ctrl-group button:focus-visible {
+  outline: 2px solid var(--color-fg);
+  outline-offset: -2px;
   box-shadow: none;
-  color: #fff;
+}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(1) brightness(0.8);
+}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl {
+  margin: 0 12px 12px 0;
 }
 
-.mil-popup .maplibregl-popup-tip {
-  border-top-color: #0b0b0c;
-  color: #fff;
+.map-popup .maplibregl-popup-content {
+  background: var(--color-raised);
+  color: var(--color-fg);
+  padding: 0;
+  border-radius: 10px;
+  box-shadow: var(--elev-overlay);
+}
+.map-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.map-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.map-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--color-raised);
+}
+.map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.map-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.map-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--color-raised);
+}
+.map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--color-raised);
+}
+.map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--color-raised);
+}
+.map-popup .maplibregl-popup-close-button {
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-fg-subtle);
+}
+.map-popup .maplibregl-popup-close-button:hover {
+  background: var(--color-hover);
+  color: var(--color-fg);
+}
+
+.recharts-cartesian-axis-tick-value {
+  fill: var(--color-fg-subtle);
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
 }

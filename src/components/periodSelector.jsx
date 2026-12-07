@@ -1,79 +1,51 @@
-import React from "react";
+import { Segmented } from "./ui.jsx";
+import { TENSION_LEVELS } from "../utils/tension.js";
 
 const PERIODS = [
-  { value: "15min", label: "15m" },
-  { value: "1h", label: "1h" },
-  { value: "1d", label: "1j" },
-  { value: "1w", label: "1w" },
+    { value: "15min", label: "15m", title: "Last 15 minutes" },
+    { value: "1h", label: "1h", title: "Last hour" },
+    { value: "1d", label: "1d", title: "Last 24 hours" },
+    { value: "1w", label: "1w", title: "Last 7 days" },
 ];
 
-export default function PeriodSelector({ period, onChange }) {
-  const currentIndex = PERIODS.findIndex((p) => p.value === period);
+const LEGEND = [...TENSION_LEVELS].reverse();
 
-  return (
-    <div className="flex flex-col items-center gap-2 px-6 py-4
-                    bg-primary backdrop-blur-xl
-                    border border-secondary
-                    rounded-xl shadow-2xl
-                    select-none">
-
-      <span className="text-[10px]
-                       text-white/30 font-mono">
-        PERIOD
-      </span>
-
-      <div className="flex items-center">
-        {PERIODS.map((p, i) => {
-          const isActive = p.value === period;
-          const isPast = i < currentIndex;
-
-          {/* Button for each period */}
-          return (
-            <React.Fragment key={p.value}>
-              {i > 0 && (
-                <div
-                  className={`w-8 h-0.5 rounded transition-colors duration-300
-                    ${isPast || isActive
-                      ? "bg-accent/70"
-                      : "bg-secondary"}`}
-                />
-              )}
-
-              <button
-                onClick={() => onChange(p.value)}
-                className={`
-                  relative flex items-center justify-center
-                  w-9 h-9 rounded-full
-                  transition-all duration-200
-                  outline-none
-
-                  ${isActive
-                    ? "border border-accent bg-accent/20 shadow-[0_0_12px_rgba(180,150,0,0.4)]"
-                    : isPast
-                    ? "border border-accent/40 bg-accent/10"
-                    : "border border-secondary/90 bg-secondary/35 hover:brightness-125"}
-                `}
-              >
-                <span
-                  className={`
-                    text-[11px] font-mono font-semibold tracking-wide
-                    transition-colors duration-200
-                    ${isActive ? "text-accent" : "text-white/30"}
-                  `}
-                >
-                  {p.label}
-                </span>
-
-                {isActive && (
-                  <span className="absolute -inset-1 rounded-full
-                                   border border-accent/40
-                                   animate-ping" />
-                )}
-              </button>
-            </React.Fragment>
-          );
-        })}
-      </div>
-    </div>
-  );
+export default function PeriodSelector({ period, onChange, failed, onRetry }) {
+    return (
+        <section aria-labelledby="tension-title" className="w-64 rounded-xl bg-raised p-3 shadow-raised">
+            <div className="flex items-center justify-between gap-3">
+                <h2 id="tension-title" className="text-ui font-semibold whitespace-nowrap text-fg">Tension index</h2>
+                <Segmented label="Period" options={PERIODS} value={period} onChange={onChange} size="sm" />
+            </div>
+            <ol aria-label="Legend" className="mt-3 grid grid-cols-4 gap-0.5">
+                {LEGEND.map((level, i) => {
+                    const next = LEGEND[i + 1];
+                    return (
+                        <li key={level.min} className="flex flex-col gap-1.5">
+                            <span
+                                aria-hidden="true"
+                                className={`h-1.5 ${i === 0 ? "rounded-s-full" : ""} ${next ? "" : "rounded-e-full"}`}
+                                style={{ background: level.color }}
+                            />
+                            <span aria-hidden="true" className="text-caption text-fg-subtle">
+                                <span className="tabular text-fg-muted">{next ? level.min : `${level.min}+`}</span>
+                                <span className="block truncate">{level.label}</span>
+                            </span>
+                            <span className="sr-only">
+                                {level.label}: {next ? `${level.min} to ${next.min - 1}` : `${level.min} and above`}
+                            </span>
+                        </li>
+                    );
+                })}
+            </ol>
+            <div className={failed ? "mt-3 flex items-center justify-between gap-2 border-t border-line pt-2.5 text-caption" : "contents"}>
+                <p role="status" className="text-danger">{failed ? "Unable to load the index" : ""}</p>
+                {failed ? (
+                    <button type="button" onClick={onRetry} className="press rounded-md px-1.5 py-0.5 font-medium text-fg hover:bg-hover">
+                        Try again
+                    </button>
+                ) : null}
+            </div>
+        </section>
+    );
 }

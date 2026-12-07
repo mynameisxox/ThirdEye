@@ -7,8 +7,10 @@ import countries10 from "../data/countries-10m.json";
 import { iso3ToName, nameToIso3 } from "../utils/iso3Converter.jsx";
 import { getAircraftName, filterMilitary, createAircraftPopupHTML, PLANE_SVG } from "../utils/aircraftUtils.jsx";
 import { SHIP_SVG, svgToDataUrl as shipSvgToDataUrl, createShipPopupHTML, filterNavalVessels } from "../utils/navalUtils.jsx";
+import { TENSION_FLOOR, tensionFillExpression } from "../utils/tension.js";
 
-const FILL_OPACITY = 0.4;
+const FILL_OPACITY = 0.6;
+const POPUP_OPTIONS = { closeButton: true, maxWidth: "240px", className: "map-popup", offset: 12 };
 const API_URL = import.meta.env.VITE_API_URL
 const MIL_API = `${API_URL}/proxy/military`;
 const NAVAL_API = `${API_URL}/proxy/naval`;
@@ -19,7 +21,7 @@ function svgToDataUrl(svg) {
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 
-export default function MapComponent({ onCountryClick, period, tick, aircraftActive, navalActive, onNavalLoading }) {
+export default function MapComponent({ onCountryClick, onIndexError, selectedCountry, period, tick, aircraftActive, navalActive, onNavalLoading }) {
     const mapRef = React.useRef(null);
     const mapInstanceRef = React.useRef(null);
     const worldGeoJSONRef = React.useRef(null);
@@ -28,7 +30,17 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
     const periodRef = React.useRef(period);
     const applyIndexesRef = React.useRef(null);
 
+    const selectedRef = React.useRef(selectedCountry);
+
     React.useEffect(() => { periodRef.current = period; }, [period]);
+
+    React.useEffect(() => {
+        selectedRef.current = selectedCountry;
+        const map = mapInstanceRef.current;
+        if (map?.style && map.getLayer("countries-selected")) {
+            map.setFilter("countries-selected", ["==", ["get", "name"], selectedCountry ?? ""]);
+        }
+    }, [selectedCountry]);
 
     function fixAntimeridian(geojson) {
         geojson.features = geojson.features.map(f => {
@@ -97,7 +109,6 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
                 })),
             });
             if (vessels.length > 0) onNavalLoading?.(false);
-            console.log(`Naval vessels: ${vessels.length} displayed`);
         } catch (e) {
             console.warn("Naval fetch failed, keeping previous data:", e.message);
         }
@@ -156,9 +167,12 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
             let countryIndexes = {};
             try {
                 const res = await fetch(`${API_URL}/final_index/average?period=${periodRef.current}`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 countryIndexes = await res.json();
+                onIndexError?.(false);
             } catch (e) {
                 console.error("Failed to fetch country indexes:", e);
+                onIndexError?.(true);
             }
             worldGeoJSON.features.forEach(f => {
                 map.setFeatureState({ source: "countries", id: f.id }, { index: 0 });
@@ -166,7 +180,7 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
             worldGeoJSON.features.forEach(f => {
                 const iso3 = nameToIso3(f.properties.name);
                 const index = iso3 ? countryIndexes[iso3] : undefined;
-                if (index !== undefined && index >= 5) {
+                if (index !== undefined && index >= TENSION_FLOOR) {
                     map.setFeatureState({ source: "countries", id: f.id }, { index });
                 }
             });
@@ -179,16 +193,15 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
             map.addSource("countries", { type: "geojson", data: worldGeoJSON });
             map.addLayer({
                 id: "countries-fill", type: "fill", source: "countries",
-                paint: { "fill-color": "rgba(0,0,0,0)", "fill-opacity": 1 },
+                paint: { "fill-color": tensionFillExpression("index"), "fill-opacity": FILL_OPACITY },
             }, "place_country_major");
-            map.setPaintProperty("countries-fill", "fill-color", [
-                "case",
-                [">=", ["coalesce", ["feature-state", "index"], 0], 60], `rgba(160, 20, 20, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 40], `rgba(180, 60, 10, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 20], `rgba(180, 100, 0, ${FILL_OPACITY})`,
-                [">=", ["coalesce", ["feature-state", "index"], 0], 10], `rgba(160, 140, 0, ${FILL_OPACITY})`,
-                "rgba(0,0,0,0)",
-            ]);
+            map.addLayer({
+                id: "countries-selected", type: "line", source: "countries",
+                filter: ["==", ["get", "name"], selectedRef.current ?? ""],
+                paint: { "line-color": "#ebebeb", "line-width": 1.5 },
+            }, "place_country_major");
+            map.on("mouseenter", "countries-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+            map.on("mouseleave", "countries-fill", () => { map.getCanvas().style.cursor = ""; });
             map.on("click", "countries-fill", (e) => {
                 const features = map.queryRenderedFeatures(e.point, {
                     layers: ["military-aircraft", "naval-vessels"]
@@ -219,7 +232,7 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
                 });
                 map.on("click", "naval-vessels", (e) => {
                     const p = e.features[0].properties;
-                    new maplibregl.Popup({ closeButton: true, maxWidth: "220px", className: "mil-popup" })
+                    new maplibregl.Popup(POPUP_OPTIONS)
                         .setLngLat(e.features[0].geometry.coordinates.slice())
                         .setHTML(createShipPopupHTML(p))
                         .addTo(map);
@@ -248,7 +261,7 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
                 });
                 map.on("click", "military-aircraft", (e) => {
                     const p = e.features[0].properties;
-                    new maplibregl.Popup({ closeButton: true, maxWidth: "220px", className: "mil-popup" })
+                    new maplibregl.Popup(POPUP_OPTIONS)
                         .setLngLat(e.features[0].geometry.coordinates.slice())
                         .setHTML(createAircraftPopupHTML(p))
                         .addTo(map);
@@ -266,7 +279,7 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
             clearInterval(navalIntervalRef.current);
             map.remove();
         };
-    }, [onCountryClick]);
+    }, [onCountryClick, onIndexError]);
 
     React.useEffect(() => {
         if (mapInstanceRef.current?.getSource("countries") && applyIndexesRef.current) {
@@ -274,5 +287,5 @@ export default function MapComponent({ onCountryClick, period, tick, aircraftAct
         }
     }, [period, tick]);
 
-    return <div ref={mapRef} className="w-full h-full" />;
+    return <div ref={mapRef} className="size-full bg-canvas" />;
 }

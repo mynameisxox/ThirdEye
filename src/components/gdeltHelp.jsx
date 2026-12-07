@@ -1,25 +1,49 @@
-import { HelpCircle } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Info } from "lucide-react";
 
 export default function GDELTHelp() {
-    return(
-        <div className="relative group">
-                            <HelpCircle size={20} className="text-white/40 hover:text-white/50 cursor-help transition-colors" />
+    const [open, setOpen] = useState(false);
+    const box = useRef(null);
+    const panelId = useId();
 
-                            <div className="absolute right-0 top-6 w-64 p-3 bg-[#0a0a0a] border border-white/10 rounded shadow-2xl opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-[60]">
-                                <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest mb-1">
-                                    About GDELT Intelligence
-                                </div>
-                                <div className="text-[9px] leading-relaxed text-white/60 font-sans normal-case">
-                                    <p className="mb-2">
-                                        <strong className="text-white/90">Standard Feed:</strong> Curated global news from major verified press agencies, updated every 2 minutes.
-                                    </p>
-                                    <p>
-                                        <strong className="text-white/90">GDELT DB:</strong> Real-time global database monitor, updated every 15 minutes. Articles get their average tne calculated, they are auto-filtered for <span className="text-red-400/80">Geopolitical Tension</span> (War, Conflict, Attacks), categorized by machine learning themes and <strong>their titltes are parsed</strong>.
-                                    </p>
-                                </div>
-                                
-                                <div className="absolute -top-1 right-1 w-2 h-2 bg-[#0a0a0a] border-t border-l border-white/10 rotate-45"></div>
-                            </div>
-                        </div>
-    )
+    useEffect(() => {
+        if (!open) return;
+        const onPointer = (e) => !box.current?.contains(e.target) && setOpen(false);
+        const onKey = (e) => e.key === "Escape" && setOpen(false);
+        document.addEventListener("pointerdown", onPointer);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("pointerdown", onPointer);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [open]);
+
+    return (
+        <div ref={box}>
+            <button
+                type="button"
+                aria-label="About the sources"
+                aria-expanded={open}
+                aria-controls={panelId}
+                onClick={() => setOpen((v) => !v)}
+                className="press grid size-7 place-items-center rounded-lg text-fg-subtle hover:bg-hover hover:text-fg"
+            >
+                <Info aria-hidden="true" className="size-4" strokeWidth={1.75} />
+            </button>
+            <div
+                id={panelId}
+                hidden={!open}
+                className="rise absolute inset-x-0 top-full z-50 mt-2 rounded-xl bg-raised p-3 text-ui text-pretty text-fg-muted shadow-overlay"
+            >
+                <p>
+                    <b className="font-semibold text-fg">Press</b> Curated news from major press agencies, refreshed every 2 minutes.
+                </p>
+                <p className="mt-2">
+                    <b className="font-semibold text-fg">GDELT</b> The global event database, refreshed every 15 minutes. Articles are kept
+                    when they match tension themes such as war, conflict or attacks, and come with their average tone, from −10 (hostile)
+                    to +10 (positive).
+                </p>
+            </div>
+        </div>
+    );
 }

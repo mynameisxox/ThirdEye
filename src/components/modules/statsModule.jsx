@@ -1,365 +1,244 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { X, Maximize2, Minimize2, GripHorizontal, BarChart2 } from "lucide-react";
-import {
-    LineChart, Line, BarChart, Bar,
-    XAxis, YAxis, Tooltip, ResponsiveContainer, Cell
-} from "recharts";
-import { nameToIso3 } from "../../utils/iso3Converter";
-
+import { useState, useEffect, useCallback, useId } from "react";
+import { ChartNoAxesColumn, RotateCw } from "lucide-react";
+import { LineChart, Line, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import FloatingPanel from "../floatingPanel.jsx";
+import { Button, EmptyState, Segmented } from "../ui.jsx";
+import { iso3ToName, nameToIso3 } from "../../utils/iso3Converter.jsx";
+import { tensionLevel } from "../../utils/tension.js";
 
 const API_URL = import.meta.env.VITE_API_URL;
-const DEFAULT_POS = { x: 64, y: 16 };
 
-const PERIODS_TOP = ["15min", "1h", "1d", "1w"];
-const PERIODS_HISTORY = ["1h", "1d", "1w", "1m"];
+const MARK = "#b1b1b1";
+const GRID = "rgba(255,255,255,0.06)";
+const CURSOR = "rgba(255,255,255,0.04)";
 
-function tensionColor(index) {
-    if (index >= 60) return "#a01414";
-    if (index >= 40) return "#b43c0a";
-    if (index >= 15) return "#b46400";
-    return "#a08c00";
-}
+const TABS = [
+    { value: "top", label: "Top 10" },
+    { value: "history", label: "History" },
+];
+const PERIODS_TOP = [
+    { value: "15min", label: "15m", title: "Last 15 minutes" },
+    { value: "1h", label: "1h", title: "Last hour" },
+    { value: "1d", label: "1d", title: "Last 24 hours" },
+    { value: "1w", label: "1w", title: "Last 7 days" },
+];
+const PERIODS_HISTORY = [
+    { value: "1h", label: "1h", title: "Last hour" },
+    { value: "1d", label: "1d", title: "Last 24 hours" },
+    { value: "1w", label: "1w", title: "Last 7 days" },
+    { value: "1m", label: "1m", title: "Last 30 days" },
+];
 
-function formatTimestamp(isoStr, period) {
-    const d = new Date(isoStr);
-    if (period === "1h") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    if (period === "1d") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const TICK_STEP = { "1h": 15 * MINUTE, "1d": 4 * HOUR, "1w": DAY, "1m": 7 * DAY };
+
+function formatTick(time, period) {
+    const d = new Date(time);
+    if (period === "1h" || period === "1d") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-const CustomTooltip = ({ active, payload, label }) => {
+function formatFull(time) {
+    return new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function timeTicks(data, period) {
+    if (data.length < 2) return undefined;
+    const step = TICK_STEP[period];
+    const first = data[0].time;
+    const last = data[data.length - 1].time;
+    const origin = new Date(first);
+    origin.setHours(0, 0, 0, 0);
+    const ticks = [];
+    for (let t = origin.getTime(); t <= last; t += step) {
+        if (t >= first) ticks.push(t);
+    }
+    return ticks;
+}
+
+function countryName(iso3) {
+    return iso3ToName(iso3) || iso3;
+}
+
+function ChartTooltip({ active, payload, label, formatLabel }) {
     if (!active || !payload?.length) return null;
+    const value = payload[0].value;
+    const level = tensionLevel(value);
     return (
-        <div className="bg-black/90 border border-white/10 rounded px-3 py-2 text-[10px] font-mono">
-            <div className="text-white/40 mb-1">{label}</div>
-            <div className="text-amber-400">{payload[0].value.toFixed(1)}</div>
+        <div className="rounded-md bg-raised px-2 py-1.5 text-caption shadow-overlay">
+            <div className="font-semibold text-fg">{formatLabel ? formatLabel(label) : label}</div>
+            <div className="tabular text-fg-muted">
+                {value.toFixed(1)}
+                {level ? <span className="text-fg-subtle"> · {level.label}</span> : null}
+            </div>
         </div>
     );
-};
+}
+
+function useFetch(url) {
+    const [state, setState] = useState({ data: [], loading: false, failed: false });
+
+    const load = useCallback(async () => {
+        if (!url) return;
+        setState((s) => ({ ...s, loading: true }));
+        try {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            setState({ data: Array.isArray(data) ? data : [], loading: false, failed: false });
+        } catch (e) {
+            console.error("Failed to fetch stats:", e);
+            setState({ data: [], loading: false, failed: true });
+        }
+    }, [url]);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    return { ...state, reload: load };
+}
+
+function ChartState({ query, empty, children }) {
+    if (query.loading && query.data.length === 0) return <EmptyState busy title="Loading" />;
+    if (query.failed) {
+        return (
+            <EmptyState
+                title="Unable to load the stats"
+                body="The ThirdEye API did not answer. Check your connection, then try again."
+                action={<Button icon={RotateCw} onClick={query.reload}>Try again</Button>}
+            />
+        );
+    }
+    if (query.data.length === 0) return empty;
+    return children;
+}
+
+function TopCountries() {
+    const [period, setPeriod] = useState("1d");
+    const query = useFetch(`${API_URL}/stats/top?period=${period}&limit=10`);
+    const data = query.data.map((d) => ({ ...d, name: countryName(d.country) }));
+
+    return (
+        <>
+            <div className="flex shrink-0 items-center gap-3">
+                <span className="text-caption text-fg-subtle">Average tension index</span>
+                <div className="ms-auto">
+                    <Segmented label="Period" options={PERIODS_TOP} value={period} onChange={setPeriod} size="sm" />
+                </div>
+            </div>
+            <div className="min-h-0 flex-1">
+                <ChartState query={query} empty={<EmptyState title="No data for this period" body="Try a longer period." />}>
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                            <CartesianGrid horizontal={false} stroke={GRID} />
+                            <XAxis type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} axisLine={false} tickLine={false} />
+                            <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} width={112} />
+                            <Tooltip content={<ChartTooltip />} cursor={{ fill: CURSOR }} isAnimationActive={false} />
+                            <Bar dataKey="index" fill={MARK} radius={[0, 4, 4, 0]} maxBarSize={14} activeBar={{ fill: "#ebebeb" }} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                </ChartState>
+            </div>
+        </>
+    );
+}
+
+function CountryHistory({ selectedCountry }) {
+    const inputId = useId();
+    const [period, setPeriod] = useState("1w");
+    const [country, setCountry] = useState(() => (selectedCountry ? nameToIso3(selectedCountry) ?? "" : ""));
+    const [syncedFrom, setSyncedFrom] = useState(selectedCountry);
+    if (selectedCountry !== syncedFrom) {
+        setSyncedFrom(selectedCountry);
+        if (selectedCountry) setCountry(nameToIso3(selectedCountry) ?? "");
+    }
+
+    const valid = country.length === 3;
+    const query = useFetch(valid ? `${API_URL}/stats/history?country=${country}&period=${period}` : null);
+    const data = query.data.map((d) => ({ ...d, time: Date.parse(d.timestamp) }));
+    const name = valid ? iso3ToName(country) : null;
+
+    return (
+        <>
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
+                <label htmlFor={inputId} className="text-caption text-fg-subtle">Country code</label>
+                <input
+                    id={inputId}
+                    type="text"
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
+                    placeholder="UKR"
+                    maxLength={3}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-6 w-14 rounded-md bg-ink/[0.05] px-2 font-mono text-caption text-fg uppercase placeholder:text-fg-subtle focus:bg-ink/[0.08]"
+                />
+                {name ? <span className="truncate text-caption text-fg-muted">{name}</span> : null}
+                <div className="ms-auto">
+                    <Segmented label="Period" options={PERIODS_HISTORY} value={period} onChange={setPeriod} size="sm" />
+                </div>
+            </div>
+            <div className="min-h-0 flex-1">
+                {!valid ? (
+                    <EmptyState title="Pick a country" body="Select it on the map, or type its three-letter code, such as UKR." />
+                ) : (
+                    <ChartState query={query} empty={<EmptyState title={`No data for ${name ?? country}`} body="Try a longer period." />}>
+                        <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                                <CartesianGrid vertical={false} stroke={GRID} />
+                                <XAxis
+                                    dataKey="time"
+                                    type="number"
+                                    scale="time"
+                                    domain={["dataMin", "dataMax"]}
+                                    ticks={timeTicks(data, period)}
+                                    tickFormatter={(t) => formatTick(t, period)}
+                                    axisLine={false}
+                                    tickLine={false}
+                                    minTickGap={24}
+                                />
+                                <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} axisLine={false} tickLine={false} width={32} />
+                                <Tooltip
+                                    content={<ChartTooltip formatLabel={formatFull} />}
+                                    cursor={{ stroke: "rgba(255,255,255,0.2)", strokeWidth: 1 }}
+                                    isAnimationActive={false}
+                                />
+                                <Line
+                                    type="monotone"
+                                    dataKey="index"
+                                    stroke={MARK}
+                                    strokeWidth={2}
+                                    dot={false}
+                                    activeDot={{ r: 4, fill: "#ebebeb", stroke: "#111111", strokeWidth: 2 }}
+                                />
+                            </LineChart>
+                        </ResponsiveContainer>
+                    </ChartState>
+                )}
+            </div>
+        </>
+    );
+}
 
 export default function StatsModule({ selectedCountry, onClose }) {
     const [tab, setTab] = useState("top");
-    const [periodTop, setPeriodTop] = useState("1d");
-    const [periodHist, setPeriodHist] = useState("1w");
-    const [histCountry, setHistCountry] = useState(selectedCountry || "");
-    const [topData, setTopData] = useState([]);
-    const [histData, setHistData] = useState([]);
-    const [loadingTop, setLoadingTop] = useState(false);
-    const [loadingHist, setLoadingHist] = useState(false);
-    const [expanded, setExpanded] = useState(false);
-    const [pos, setPos] = useState(DEFAULT_POS);
-    const dragging = useRef(false);
-    const dragOffset = useRef({ x: 0, y: 0 });
-
-    const [size, setSize] = useState({ width: 520, height: 380 });
-    const resizing = useRef(false);
-
-    // Resize 
-    const onResizeMouseDown = (e) => {
-        e.stopPropagation();
-        resizing.current = true;
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const startSize = { ...size };
-
-        const onMouseMove = (e) => {
-            if (!resizing.current) return;
-            setSize({
-                width: Math.max(420, startSize.width + (e.clientX - startX)),
-                height: Math.max(300, startSize.height + (e.clientY - startY)),
-            });
-        };
-        const onMouseUp = () => { resizing.current = false; };
-        window.addEventListener("mousemove", onMouseMove);
-        window.addEventListener("mouseup", onMouseUp);
-    };
-
-    // Sync selectedCountry → histCountry
-    useEffect(() => {
-        if (selectedCountry) setHistCountry(nameToIso3(selectedCountry));
-    }, [selectedCountry]);
-
-    // Fetch top 10
-    const fetchTop = useCallback(async () => {
-        setLoadingTop(true);
-        try {
-            const res = await fetch(`${API_URL}/stats/top?period=${periodTop}&limit=10`);
-            const data = await res.json();
-            setTopData(Array.isArray(data) ? data : []);
-        } catch (e) {
-            console.error("Failed to fetch top stats:", e);
-        } finally {
-            setLoadingTop(false);
-        }
-    }, [periodTop]);
-
-    // Fetch history
-    const fetchHistory = useCallback(async () => {
-        if (!histCountry) return;
-        setLoadingHist(true);
-        try {
-            const res = await fetch(`${API_URL}/stats/history?country=${histCountry}&period=${periodHist}`);
-            const data = await res.json();
-            setHistData(Array.isArray(data) ? data : []);
-        } catch (e) {
-            console.error("Failed to fetch history:", e);
-        } finally {
-            setLoadingHist(false);
-        }
-    }, [histCountry, periodHist]);
-
-    useEffect(() => { fetchTop(); }, [fetchTop]);
-    useEffect(() => { if (tab === "history") fetchHistory(); }, [tab, fetchHistory]);
-
-    // Drag
-    const onHeaderMouseDown = (e) => {
-        if (e.target.closest("button") || e.target.closest("input")) return;
-        dragging.current = true;
-        dragOffset.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-        document.body.style.userSelect = "none";
-    };
-
-    useEffect(() => {
-        const onMouseMove = (e) => {
-            if (!dragging.current) return;
-            setPos({ x: e.clientX - dragOffset.current.x, y: e.clientY - dragOffset.current.y });
-        };
-        const onMouseUp = () => {
-            dragging.current = false;
-            document.body.style.userSelect = "";
-        };
-        window.addEventListener("mousemove", onMouseMove);
-        window.addEventListener("mouseup", onMouseUp);
-        return () => {
-            window.removeEventListener("mousemove", onMouseMove);
-            window.removeEventListener("mouseup", onMouseUp);
-        };
-    }, []);
 
     return (
-        <div
-            className="absolute z-60 bg-black/90 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden shadow-2xl shadow-black/60 flex flex-col"
-            style={{
-                left: pos.x,
-                top: pos.y,
-                width: expanded ? 720 : size.width,
-                height: expanded ? 500 : size.height,
-            }}
+        <FloatingPanel
+            title="Stats"
+            icon={ChartNoAxesColumn}
+            tools={<Segmented label="View" options={TABS} value={tab} onChange={setTab} size="sm" />}
+            onClose={onClose}
+            defaultSize={{ width: 540, height: 400 }}
+            minSize={{ width: 440, height: 320 }}
+            expandedSize={{ width: 760, height: 520 }}
         >
-            {/* Header */}
-            <div
-                onMouseDown={onHeaderMouseDown}
-                className="flex items-center justify-between px-4 py-2.5 border-b border-white/5 cursor-grab active:cursor-grabbing shrink-0 select-none"
-            >
-                <div className="flex items-center gap-3">
-                    <GripHorizontal size={13} className="text-white/20" />
-                    <BarChart2 size={13} className="text-amber-400/60" />
-                    <span className="text-[10px] font-mono tracking-[0.22em] uppercase text-white/50">
-                        Stats
-                    </span>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => setExpanded(e => !e)}
-                        className="text-white/25 hover:text-white/60 transition-colors"
-                    >
-                        {expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                    </button>
-                    <button
-                        onClick={onClose}
-                        className="text-white/25 hover:text-red-400 transition-colors"
-                    >
-                        <X size={14} />
-                    </button>
-                </div>
+            <div className="flex h-full flex-col gap-3 p-4">
+                {tab === "top" ? <TopCountries /> : <CountryHistory selectedCountry={selectedCountry} />}
             </div>
-
-            <div className="flex border-b border-white/5 shrink-0  select-none">
-                {[["top", "TOP 10"], ["history", "HISTORY"]].map(([id, label]) => (
-                    <button
-                        key={id}
-                        onClick={() => setTab(id)}
-                        className={`flex-1 py-2 text-[9px] font-mono tracking-widest uppercase transition-colors ${tab === id
-                                ? "text-amber-400 border-b border-amber-400"
-                                : "text-white/25 hover:text-white/50"
-                            }`}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 overflow-hidden select-none  flex flex-col px-4 py-3 gap-3">
-
-                {tab === "top" && (
-                    <>
-                        {/* Period selector */}
-                        <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[8.5px] font-mono text-white/20 tracking-widest">PERIOD</span>
-                            {PERIODS_TOP.map(p => (
-                                <button
-                                    key={p}
-                                    onClick={() => setPeriodTop(p)}
-                                    className={`px-2 py-0.5 text-[9px] font-mono rounded transition-colors ${periodTop === p
-                                            ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
-                                            : "text-white/25 hover:text-white/50 border border-transparent"
-                                        }`}
-                                >
-                                    {p}
-                                </button>
-                            ))}
-                        </div>
-
-                        {/* Chart */}
-                        <div className="flex-1">
-                            {loadingTop ? (
-                                <div className="flex items-center justify-center h-full">
-                                    <div className="w-5 h-5 border border-white/10 border-t-amber-500 rounded-full animate-spin" />
-                                </div>
-                            ) : topData.length === 0 ? (
-                                <div className="flex items-center justify-center h-full text-[10px] font-mono text-white/20 tracking-widest">
-                                    NO DATA
-                                </div>
-                            ) : (
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart
-                                        data={topData}
-                                        layout="vertical"
-                                        margin={{ top: 0, right: 16, left: 8, bottom: 0 }}
-                                    >
-                                        <XAxis
-                                            type="number"
-                                            domain={[0, 100]}
-                                            tick={{ fill: "rgba(255,255,255,0.2)", fontSize: 9, fontFamily: "monospace" }}
-                                            axisLine={false}
-                                            tickLine={false}
-                                        />
-                                        <YAxis
-                                            type="category"
-                                            dataKey="country"
-                                            tick={{ fill: "rgba(255,255,255,0.5)", fontSize: 10, fontFamily: "monospace" }}
-                                            axisLine={false}
-                                            tickLine={false}
-                                            width={36}
-                                        />
-                                        <Tooltip
-                                            content={<CustomTooltip />}
-                                            cursor={{ fill: "rgba(255,255,255,0.03)" }}
-                                        />
-                                        <Bar dataKey="index" radius={[0, 3, 3, 0]} maxBarSize={14}>
-                                            {topData.map((entry, i) => (
-                                                <Cell key={i} fill={tensionColor(entry.index)} />
-                                            ))}
-                                        </Bar>
-                                    </BarChart>
-                                </ResponsiveContainer>
-                            )}
-                        </div>
-                    </>
-                )}
-
-                {tab === "history" && (
-                    <>
-                        {/* Controls */}
-                        <div className="flex items-center gap-3 shrink-0 flex-wrap">
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-[8.5px] font-mono text-white/20 tracking-widest">COUNTRY</span>
-                                <input
-                                    type="text"
-                                    value={histCountry}
-                                    onChange={e => setHistCountry(e.target.value.toUpperCase())}
-                                    onKeyDown={e => e.key === "Enter" && fetchHistory()}
-                                    placeholder="ISO3"
-                                    maxLength={3}
-                                    className="w-14 px-2 py-0.5 text-[10px] font-mono uppercase bg-white/5 border border-white/10 rounded text-white/70 placeholder-white/15 focus:outline-none focus:border-amber-500/40"
-                                />
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <span className="text-[8.5px] font-mono text-white/20 tracking-widest">PERIOD</span>
-                                {PERIODS_HISTORY.map(p => (
-                                    <button
-                                        key={p}
-                                        onClick={() => setPeriodHist(p)}
-                                        className={`px-2 py-0.5 text-[9px] font-mono rounded transition-colors ${periodHist === p
-                                                ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
-                                                : "text-white/25 hover:text-white/50 border border-transparent"
-                                            }`}
-                                    >
-                                        {p}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Line chart */}
-                        <div className="flex-1">
-                            {loadingHist ? (
-                                <div className="flex items-center justify-center h-full">
-                                    <div className="w-5 h-5 border border-white/10 border-t-amber-500 rounded-full animate-spin" />
-                                </div>
-                            ) : histData.length === 0 ? (
-                                <div className="flex items-center justify-center h-full text-[10px] font-mono text-white/20 tracking-widest">
-                                    {histCountry ? `NO DATA FOR ${histCountry}` : "ENTER A COUNTRY CODE"}
-                                </div>
-                            ) : (
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <LineChart
-                                        data={histData.map(d => ({
-                                            ...d,
-                                            label: formatTimestamp(d.timestamp, periodHist)
-                                        }))}
-                                        margin={{ top: 4, right: 16, left: 0, bottom: 0 }}
-                                    >
-                                        <XAxis
-                                            dataKey="label"
-                                            tick={{ fill: "rgba(255,255,255,0.2)", fontSize: 9, fontFamily: "monospace" }}
-                                            axisLine={false}
-                                            tickLine={false}
-                                            interval="preserveStartEnd"
-                                        />
-                                        <YAxis
-                                            domain={[0, 100]}
-                                            tick={{ fill: "rgba(255,255,255,0.2)", fontSize: 9, fontFamily: "monospace" }}
-                                            axisLine={false}
-                                            tickLine={false}
-                                            width={28}
-                                        />
-                                        <Tooltip
-                                            content={({ active, payload, label }) => (
-                                                <CustomTooltip active={active} payload={payload} label={label} period={periodHist} />
-                                            )}
-                                        />
-                                        <Line
-                                            type="monotone"
-                                            dataKey="index"
-                                            stroke="#b46400"
-                                            strokeWidth={1.5}
-                                            dot={false}
-                                            activeDot={{ r: 3, fill: "#b46400", strokeWidth: 0 }}
-                                        />
-                                    </LineChart>
-                                </ResponsiveContainer>
-                            )}
-                        </div>
-                    </>
-                )}
-
-            </div>
-
-            {/* Resize Handle */}
-            {!expanded && (
-                <div
-                    onMouseDown={onResizeMouseDown}
-                    className="absolute bottom-1 right-1 w-5 h-5 cursor-se-resize opacity-40 hover:opacity-80"
-                >
-                    <svg viewBox="0 0 10 10" className="w-full h-full opacity-50">
-                        <path d="M0 10 L10 0" stroke="white" strokeWidth="1" />
-                        <path d="M4 10 L10 4" stroke="white" strokeWidth="1" />
-                        <path d="M8 10 L10 8" stroke="white" strokeWidth="1" />
-                    </svg>
-                </div>
-            )}
-        </div>
+        </FloatingPanel>
     );
 }

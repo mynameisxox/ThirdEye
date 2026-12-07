@@ -1,3 +1,4 @@
+import { popupHTML } from "./popup.js";
 // Keywords found in names of military/coast-guard vessels.
 // Applied as a secondary filter after MMSI prefix filtering on the backend.
 const MILITARY_NAME_KEYWORDS = [
@@ -105,28 +106,12 @@ export function svgToDataUrl(svg) {
 }
 
 export function createShipPopupHTML(p) {
-    const name = p.name || "UNKNOWN";
-    const mmsi = p.mmsi || "—";
-    const speed = p.speed != null ? `${p.speed} kt` : "—";
-    const hdg = p.heading != null ? `${p.heading}°` : "—";
-
-    return `
-        <div class="font-mono text-[11px] text-[#e8e8e8] bg-[#0b0b0c] px-3 py-2.5 rounded-md leading-relaxed border border-white/5 min-w-[160px] shadow-2xl">
-        <div class="text-[#4ab8e8] font-bold text-xs tracking-widest mb-1 uppercase">
-            ${p.name || 'Unknown'}
-        </div>
-        <div class="flex justify-between">
-            <span class="text-gray-500 uppercase">MMSI</span>
-            <span class="text-gray-300">${p.mmsi || 'N/A'}</span>
-        </div>
-        <div class="flex justify-between">
-            <span class="text-gray-500 uppercase">Speed</span>
-            <span class="text-gray-300">${p.speed || '0'} kn</span>
-        </div>
-        <div class="flex justify-between">
-            <span class="text-gray-500 uppercase">Hdg</span>
-            <span class="text-gray-300">${p.bearing || '0'}°</span>
-        </div>
-    </div>
-    `;
+    return popupHTML({
+        title: p.name || "Unknown vessel",
+        rows: [
+            ["MMSI", p.mmsi || "—"],
+            ["Speed", p.speed != null ? `${p.speed} kn` : "—"],
+            ["Heading", p.heading != null ? `${p.heading}°` : "—"],
+        ],
+    });
 }
