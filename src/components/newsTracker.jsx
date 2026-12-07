@@ -217,9 +217,13 @@ export default function NewsTracker({ selectedCountry, onClearCountry }) {
     return (
         <div className="flex h-full flex-col overflow-hidden bg-canvas">
             <div className="flex shrink-0 flex-col gap-3 border-b border-line px-4 pt-3 pb-3">
-                <div className="flex items-center justify-between gap-3">
+                <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
                     <h2 className="text-body font-semibold text-fg">News</h2>
-                    <div className="flex items-center gap-2 text-caption text-fg-subtle">
+                    <div className="flex items-center gap-1">
+                        <Segmented label="Source" options={SOURCES} value={source} onChange={changeSource} />
+                        <GDELTHelp />
+                    </div>
+                    <div className="ms-auto flex items-center gap-2 text-caption text-fg-subtle">
                         <span role="status" className="sr-only">{failed ? "Unable to update the news" : ""}</span>
                         {status}
                         {failed && articles.length > 0 ? (
@@ -229,15 +233,7 @@ export default function NewsTracker({ selectedCountry, onClearCountry }) {
                         ) : null}
                     </div>
                 </div>
-                <div className="relative flex flex-wrap items-center gap-2">
-                    <Segmented label="Source" options={SOURCES} value={source} onChange={changeSource} />
-                    <GDELTHelp />
-                    {gdelt ? (
-                        <div className="ms-auto min-w-0">
-                            <ThemeSelect value={selectedTheme} onChange={changeTheme} />
-                        </div>
-                    ) : null}
-                </div>
+                {gdelt ? <ThemeSelect value={selectedTheme} onChange={changeTheme} /> : null}
             </div>
 
             <div className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin" aria-busy={loading || undefined}>
