@@ -6,6 +6,8 @@ The goal of the project is to explore **how far LIVE OSINT monitoring can be pus
 
 ThirdEye aggregates multiple real-time data sources and displays them through a **global map interface and modular analytical tools**.
 
+**Live at [third-eye.online](https://third-eye.online).**
+
 <p align="center">
   <img src="docs/screenshots/overview.png" width="32%" alt="Tension map over the last week, next to the live news feed" />
   <img src="docs/screenshots/top-countries.png" width="32%" alt="Ukraine selected: the news filtered on it and the ten most tense countries of the week" />
