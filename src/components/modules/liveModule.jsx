@@ -4,13 +4,19 @@ import FloatingPanel from "../floatingPanel.jsx";
 import { autoplayParam } from "../../utils/media.js";
 
 const CHANNELS = [
-    { id: "france24", label: "France 24", videoId: "l8PMl7tUDIE" },
-    { id: "skynews", label: "Sky News", videoId: "YDvsBbKfLPA" },
-    { id: "bloomberg", label: "Bloomberg", videoId: "iEpJwprxDdk" },
-    { id: "dw", label: "DW News", videoId: "LuKwFajn37U" },
-    { id: "aljazeera", label: "Al Jazeera", videoId: "gCNeDWCI0vo" },
-    { id: "euronews", label: "Euronews", videoId: "pykpO5kQJ98" },
+    { id: "france24", label: "France 24", channelId: "UCQfwfsi5VrQ8yKZ-UWmAEFg" },
+    { id: "skynews", label: "Sky News", videoId: "AI-_5-9_pdU" },
+    { id: "bloomberg", label: "Bloomberg", channelId: "UCIALMKvObZNtJ6AmdCLP7Lg" },
+    { id: "dw", label: "DW News", channelId: "UCknLrEdhRCp1aegoMqRaCZg" },
+    { id: "aljazeera", label: "Al Jazeera", channelId: "UCNye-wNBqNL5ZzHSJj3l8Bg" },
+    { id: "euronews", label: "Euronews", channelId: "UCSrZ3UV4jOidv8ppoVuvW9Q" },
 ];
+
+// YouTube's "current live" embed fails on channels running several lives at once (Sky News): those keep a fixed video.
+function liveEmbed(channel, params) {
+    if (channel.videoId) return `https://www.youtube.com/embed/${channel.videoId}?${params}`;
+    return `https://www.youtube.com/embed/live_stream?channel=${channel.channelId}&${params}`;
+}
 
 export default function LiveModule({ onClose }) {
     const [focused, setFocused] = useState(null);
@@ -40,7 +46,7 @@ export default function LiveModule({ onClose }) {
             {channel ? (
                 <iframe
                     title={`${channel.label}, live`}
-                    src={`https://www.youtube.com/embed/${channel.videoId}?autoplay=1&mute=0`}
+                    src={liveEmbed(channel, "autoplay=1&mute=0")}
                     className="size-full bg-black"
                     allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
@@ -52,7 +58,7 @@ export default function LiveModule({ onClose }) {
                             <iframe
                                 title={`${c.label} preview`}
                                 tabIndex={-1}
-                                src={`https://www.youtube.com/embed/${c.videoId}?${autoplayParam()}&mute=1&controls=0`}
+                                src={liveEmbed(c, `${autoplayParam()}&mute=1&controls=0`)}
                                 className="pointer-events-none size-full"
                                 allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
                             />
