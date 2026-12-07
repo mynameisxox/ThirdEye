@@ -32,11 +32,12 @@ const PERIODS_HISTORY = [
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const TICK_STEP = { "1h": 15 * MINUTE, "1d": 4 * HOUR, "1w": DAY, "1m": 7 * DAY };
+const TICK_STEPS = [15 * MINUTE, HOUR, 4 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
+const MAX_TICKS = 7;
 
-function formatTick(time, period) {
+function formatTick(time, step) {
     const d = new Date(time);
-    if (period === "1h" || period === "1d") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (step < DAY) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
@@ -44,18 +45,18 @@ function formatFull(time) {
     return new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function timeTicks(data, period) {
-    if (data.length < 2) return undefined;
-    const step = TICK_STEP[period];
+function timeAxis(data) {
+    if (data.length < 2) return { ticks: undefined, step: DAY };
     const first = data[0].time;
     const last = data[data.length - 1].time;
+    const step = TICK_STEPS.find((s) => (last - first) / s <= MAX_TICKS) ?? TICK_STEPS[TICK_STEPS.length - 1];
     const origin = new Date(first);
     origin.setHours(0, 0, 0, 0);
     const ticks = [];
     for (let t = origin.getTime(); t <= last; t += step) {
         if (t >= first) ticks.push(t);
     }
-    return ticks;
+    return { ticks, step };
 }
 
 function countryName(iso3) {
@@ -159,6 +160,7 @@ function CountryHistory({ selectedCountry }) {
     const valid = country.length === 3;
     const query = useFetch(valid ? `${API_URL}/stats/history?country=${country}&period=${period}` : null);
     const data = query.data.map((d) => ({ ...d, time: Date.parse(d.timestamp) }));
+    const axis = timeAxis(data);
     const name = valid ? iso3ToName(country) : null;
 
     return (
@@ -194,8 +196,8 @@ function CountryHistory({ selectedCountry }) {
                                     type="number"
                                     scale="time"
                                     domain={["dataMin", "dataMax"]}
-                                    ticks={timeTicks(data, period)}
-                                    tickFormatter={(t) => formatTick(t, period)}
+                                    ticks={axis.ticks}
+                                    tickFormatter={(t) => formatTick(t, axis.step)}
                                     axisLine={false}
                                     tickLine={false}
                                     minTickGap={24}

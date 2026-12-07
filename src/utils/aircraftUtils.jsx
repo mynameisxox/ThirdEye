@@ -94,6 +94,12 @@ export const PLANE_SVG = `
   />
 </svg>`;
 
+function formatAltitude(altitude) {
+  if (altitude === "ground") return "On ground";
+  const feet = Number(altitude);
+  return Number.isFinite(feet) && feet > 0 ? `${feet.toLocaleString()} ft` : "—";
+}
+
 export function createAircraftPopupHTML(p) {
   return popupHTML({
     title: p.callsign || "Unknown callsign",
@@ -101,7 +107,7 @@ export function createAircraftPopupHTML(p) {
     rows: [
       ["Hex", p.icao || "—"],
       ["Type", p.type || "—"],
-      ["Altitude", p.altitude ? `${Number(p.altitude).toLocaleString()} ft` : "—"],
+      ["Altitude", formatAltitude(p.altitude)],
       ["Speed", p.speed ? `${p.speed} kt` : "—"],
     ],
   });

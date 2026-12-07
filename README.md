@@ -7,9 +7,9 @@ The goal of the project is to explore **how far LIVE OSINT monitoring can be pus
 ThirdEye aggregates multiple real-time data sources and displays them through a **global map interface and modular analytical tools**.
 
 <p align="center">
-  <img src="https://i.imgur.com/xbdv5UC.png" width="32%" />
-  <img src="https://i.imgur.com/BAUy5zW.png" width="32%" />
-  <img src="https://i.imgur.com/Hzk0SV7.png" width="32%" />
+  <img src="docs/screenshots/overview.png" width="32%" alt="Tension map over the last week, next to the live news feed" />
+  <img src="docs/screenshots/top-countries.png" width="32%" alt="Ukraine selected: the news filtered on it and the ten most tense countries of the week" />
+  <img src="docs/screenshots/history.png" width="32%" alt="Tension history of Ukraine over the last week" />
 </p>
 
 ---
@@ -34,16 +34,14 @@ A core feature of ThirdEye is the **country tension index**, which attempts to e
 The calculation pipeline works as follows:
 
 1. **Every 15 minutes**, the backend fetches the latest update from the **GDELT Project**.
-2. Articles related to **geopolitical tension themes** are extracted.
-3. Each article contains a **Tone score** provided by GDELT representing the sentiment of the news event.
-4. Articles are grouped **by country mentioned in the event**.
-5. Instead of computing a simple average, the system calculates the **95th percentile of article tone per country**.
+2. Only articles with a **negative tone** and **geopolitical tension themes** (war, conflict, attacks…) are kept.
+3. Each article is attached to **every country mentioned in its locations**.
+4. Each country gets a raw score: the **sum of the negative tone** of its articles, so both the volume and the severity of the coverage count.
+5. Scores are scaled to **0–100**, using the **95th percentile** of all country scores as the ceiling.
 
-Using the **95th percentile** helps emphasize **high-impact events** while reducing noise from neutral or low-signal articles.
+Scaling on the **95th percentile** rather than the maximum keeps one extreme country from flattening every other one.
 
-This produces a **tension index per country**, which can then be visualized on the global map.
-
-The index can be calculated across different time windows to analyze trends.
+This produces a **tension index per country** every 15 minutes. The map shows the average of these indexes over the selected period (15 minutes, 1 hour, 1 day or 1 week), split into four levels: Guarded (10+), Elevated (20+), High (40+) and Critical (60+).
 
 I'm still not satisfied with the method I am using, but I made multiple versions of the formula using GDELT data and I have found this one to be the most representative one.
 
@@ -57,7 +55,7 @@ The system relies on a PostgreSQL database to store and correlate real-time feed
 
 - `articles`: Stores GDELT events, themes, and individual sentiment scores.
 - `final_index`: Stores the calculated tension results per country for historical tracking.
-- `news_feed`: Real-time headlines from 25+ international RSS sources.
+- `news_feed`: Real-time headlines from 38 international RSS sources.
 
 ### Technical Definitions
 
@@ -102,20 +100,26 @@ Table "public.news_feed"
 
 ### Global Map Visualization
 
-- **Tension Layer**: Dynamic choropleth map based on the calculated index.
+- **Tension Layer**: Choropleth map based on the calculated index, with its legend and period selector.
+- **Country Focus**: Selecting a country outlines it on the globe and filters the news on it.
 - **Military Aircraft**: Real-time tracking of military assets (via ADS-B).
 - **Naval Vessels**: Live monitoring of naval movements and strategic ships (via AIS).
-- **HUD Interface**: Custom popups displaying technical data (MMSI, ICAO, Heading, Speed).
+- **Details on click**: Popups with the technical data of each aircraft or vessel (ICAO hex, type, altitude, MMSI, heading, speed).
 
 ### News Tracker
 
-- Aggregates **50+ international news feeds** every 2 minutes.
-- **Tone Integration**: Real-time sentiment display on GDELT news items to identify critical alerts immediately.
+- **Press**: Aggregates **38 international news feeds** every 2 minutes.
+- **GDELT**: Articles filtered for geopolitical tension, with their average tone (from −10, hostile, to +10, positive) and a filter by theme.
+
+### Stats
+
+- **Top 10**: The most tense countries over the last 15 minutes, hour, day or week.
+- **History**: The tension index of one country over the last hour, day, week or month.
 
 ### Monitoring Center
 
 - **Live TV**: Direct streams from France 24, Sky News, Bloomberg, Al Jazeera, and more.
-- **World Cams**: Live public camera feeds from strategic locations (Ukraine, Middle East, etc.) with search and focus capabilities.
+- **Cameras**: Live public camera feeds from strategic locations (Ukraine, Middle East, etc.) with search and focus capabilities.
 
 ### Time-Based Filtering
 
@@ -127,6 +131,7 @@ Available time windows include:
 - Last hour
 - Last day
 - Last week
+- Last month (country history only)
 
 For example, on the map users can display **tension indexes calculated over different time ranges**, allowing them to observe whether a geopolitical event is **recent, persistent, or fading**.
 
