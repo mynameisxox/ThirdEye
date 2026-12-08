@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in the dashboard is broken or does not behave as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Search the [existing issues](https://github.com/mynameisxox/ThirdEye/issues?q=is%3Aissue) first, it may already be known.
+        A feed, camera or TV channel that stopped working is a **Data issue** instead, there is a template for it.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Live site (third-eye.online)
+        - Self-hosted / local setup
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      description: Where in the dashboard the bug shows up.
+      options:
+        - Map (tension layer, country focus)
+        - Military aircraft
+        - Naval vessels
+        - News tracker (press)
+        - News tracker (GDELT)
+        - Stats (top 10, history)
+        - Live TV
+        - Cameras
+        - Backend / API / pipelines
+        - Other (say below)
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Firefox 133 on Windows 11, Safari on iOS 18…
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What you were doing, what you expected, and what happened instead.
+      placeholder: |
+        When doing {action}, I expected {expected result}.
+        Instead, {actual result}.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the map
+        2. Pick the 1w period
+        3. Click on …
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, console errors
+      description: A screenshot, or the errors of the browser console (F12, Console tab), help a lot.
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/mynameisxox/ThirdEye/blob/main/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow this project's Code of Conduct
+          required: true

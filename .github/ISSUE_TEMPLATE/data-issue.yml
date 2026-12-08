@@ -1,0 +1,40 @@
+name: Data issue
+description: A feed, camera or channel is down, or the data shown looks wrong
+title: "Data issue: "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Name the feed, camera, channel or country in the title.
+        **One source per report**: several sources in one issue take longer to fix.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of problem
+      options:
+        - Live TV channel or camera not playing
+        - News feed missing or stale
+        - Aircraft or vessels missing, wrong or stale
+        - Tension index looks wrong for a country
+        - Other (say below)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What you see, since when, and what you expected. A link to a working source (a new stream URL, a feed) is welcome.
+      placeholder: |
+        The Sky News live shows "Video unavailable" since this morning.
+        Its current live is at https://www.youtube.com/watch?v=…
+    validations:
+      required: true
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/mynameisxox/ThirdEye/blob/main/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow this project's Code of Conduct
+          required: true

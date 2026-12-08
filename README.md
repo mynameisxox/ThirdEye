@@ -149,3 +149,11 @@ For example, on the map users can display **tension indexes calculated over diff
 # Disclaimer
 
 ThirdEye only uses **publicly available OSINT data sources**. This project is a personal project intended for research, data visualization experiments, and geopolitical exploration.
+
+---
+
+# License
+
+[GNU AGPL v3](LICENSE). You can use, modify and share ThirdEye, but if you run a modified version as a public service, you must publish its source code under the same license.
+
+Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).

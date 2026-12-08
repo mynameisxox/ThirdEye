@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a feature, a new data source or an improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A short, specific title helps others find and upvote your idea. Check the README's *Coming Soon* list first.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What you would like ThirdEye to do, and what you would use it for.
+      placeholder: I'd like ThirdEye to show … so that I can …
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Data source
+      description: If it needs new data, which open source could provide it (link, API, license)?
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/mynameisxox/ThirdEye/blob/main/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow this project's Code of Conduct
+          required: true
