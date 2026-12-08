@@ -75,12 +75,12 @@ def run_pipeline():
     """
     print("Running GDELT GKG Pipeline...")
 
-    url = get_latest_gkg_url()
+    url, md5 = get_latest_gkg_url()
     if not url:
         print("No GKG URL found.")
         return
 
-    df = download_gkg_dataframe(url)
+    df = download_gkg_dataframe(url, md5)
     if df.empty:
         print("Downloaded GKG dataframe is empty.")
         return

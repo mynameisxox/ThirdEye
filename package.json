@@ -13,7 +13,6 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@tailwindcss/vite": "^4.2.1",
-    "httpx": "^3.0.1",
     "i18n-iso-countries": "^7.14.0",
     "lucide-react": "^0.577.0",
     "maplibre-gl": "^5.19.0",

@@ -1,3 +1,4 @@
+import hashlib
 import requests
 import pandas as pd
 import zipfile
@@ -12,19 +13,26 @@ from app.config import GDELT_LAST_UPDATE_URL
 
 def get_latest_gkg_url():
     """
-    
+    The URL of the latest .gkg file, over HTTPS, and the MD5 GDELT publishes for it.
+    Returns (url, md5), or (None, None) if the list has no .gkg file.
     """
     response = requests.get(GDELT_LAST_UPDATE_URL, timeout=30)
     response.raise_for_status()
     for line in response.text.strip().split("\n"):
         if ".gkg." in line:
-            return line.split(" ")[2]
-    return None
+            _size, md5, url = line.split(" ")[:3]
+            # The list gives http:// links, which only redirect to https://.
+            if url.startswith("http://"):
+                url = "https://" + url[len("http://"):]
+            return url, md5.lower()
+    return None, None
 
 
-def download_gkg_dataframe(url: str) -> pd.DataFrame:
+def download_gkg_dataframe(url: str, md5: str | None = None) -> pd.DataFrame:
     response = requests.get(url, timeout=120)
     response.raise_for_status()
+    if md5 and hashlib.md5(response.content).hexdigest() != md5:
+        raise ValueError(f"MD5 mismatch for {url}, the download is corrupted or altered")
     with zipfile.ZipFile(io.BytesIO(response.content)) as z:
         filename = z.namelist()[0]
         with z.open(filename) as f:

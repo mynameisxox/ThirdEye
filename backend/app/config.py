@@ -11,4 +11,4 @@ DB_CONFIG = {
     "port": os.getenv("DB_PORT"),
 }
 
-GDELT_LAST_UPDATE_URL = "http://data.gdeltproject.org/gdeltv2/lastupdate.txt"
+GDELT_LAST_UPDATE_URL = "https://data.gdeltproject.org/gdeltv2/lastupdate.txt"

@@ -44,6 +44,16 @@ pip install -r requirements.txt
 uvicorn api:app --reload
 ```
 
+Optional settings, in the same `.env`:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `DB_POOL_MAX` | `10` | Database connections the API keeps open at most |
+| `DB_POOL_WAIT` | `10` | Seconds a request waits for a free connection before a 503 |
+| `CACHE_TTL` | `30` | Seconds an answer is reused for every visitor |
+| `CORS_ORIGINS` | `https://third-eye.online,http://localhost:5173` | Sites allowed to call the API from a browser |
+| `API_DOCS` | off | `1` serves `/docs`, `/redoc` and `/openapi.json` |
+
 The API starts the data pipelines on a schedule. The database schema is
 described in the README.
 
